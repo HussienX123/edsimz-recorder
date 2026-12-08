@@ -12,5 +12,19 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/mediabunny') ||
+            id.includes('node_modules/mp4-muxer') ||
+            id.includes('node_modules/webm-muxer')
+          ) {
+            return 'export-codecs';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

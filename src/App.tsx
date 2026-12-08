@@ -1,24 +1,26 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowArcLeft, ArrowArcRight, GearSix, Plus } from '@phosphor-icons/react';
-import { FloatingHud } from './components/FloatingHud';
-import { InspectorPanel } from './components/InspectorPanel';
+import React, { Suspense, useEffect, useState } from 'react';
 import { RecorderSetup } from './components/RecorderSetup';
-import { RegionSnipOverlay } from './components/RegionSnipOverlay';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { SnapshotStudio } from './components/SnapshotStudio';
-import { StudioCanvas } from './components/StudioCanvas';
-import { TimelineEditor } from './components/TimelineEditor';
-import { EdSimzLogoMark } from './components/VectorArtwork';
 import { matchesShortcutEvent } from './shared/shortcuts';
 import { studioActions, useStudioStore } from './store/studioStore';
+
+const EditorWorkspace = React.lazy(() => import('./components/EditorWorkspace'));
+const SnapshotStudio = React.lazy(() =>
+  import('./components/SnapshotStudio').then((m) => ({ default: m.SnapshotStudio }))
+);
+const RegionSnipOverlay = React.lazy(() =>
+  import('./components/RegionSnipOverlay').then((m) => ({ default: m.RegionSnipOverlay }))
+);
+const FloatingHud = React.lazy(() =>
+  import('./components/FloatingHud').then((m) => ({ default: m.FloatingHud }))
+);
+const ShortcutsModal = React.lazy(() =>
+  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+);
 
 export const App: React.FC = () => {
   const [hashRoute, setHashRoute] = useState(() => window.location.hash);
 
   const view = useStudioStore((s) => s.view);
-  const projectName = useStudioStore((s) => s.projectName);
-  const canUndo = useStudioStore((s) => s.undoStack.length > 0);
-  const canRedo = useStudioStore((s) => s.redoStack.length > 0);
   const telemetry = useStudioStore((s) => s.telemetry);
   const shortcuts = useStudioStore((s) => s.shortcuts);
   const shortcutsModalOpen = useStudioStore((s) => s.shortcutsModalOpen);
@@ -32,10 +34,20 @@ export const App: React.FC = () => {
   const isHudWindow = hashRoute.startsWith('#/hud');
   const isSnipWindow = hashRoute.startsWith('#/snip');
 
-  // Sync persisted user shortcuts into Electron globalShortcut on startup
+  // Defer shortcut sync & background workspace pre-warm until after initial paint
   useEffect(() => {
     if (isHudWindow || isSnipWindow) return;
-    studioActions.syncShortcutsToElectron();
+    const syncTimer = window.setTimeout(() => {
+      studioActions.syncShortcutsToElectron();
+    }, 550);
+    const warmTimer = window.setTimeout(() => {
+      void import('./components/SnapshotStudio');
+      void import('./components/EditorWorkspace');
+    }, 1100);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.clearTimeout(warmTimer);
+    };
   }, [isHudWindow, isSnipWindow]);
 
   // Global OS-wide shortcut & HUD command listeners (active across ALL views & when minimized!)
@@ -178,18 +190,32 @@ export const App: React.FC = () => {
   }, [isHudWindow, isSnipWindow, shortcutsModalOpen, shortcuts, view, telemetry]);
 
   if (isHudWindow) {
-    return <FloatingHud />;
+    return (
+      <Suspense fallback={null}>
+        <FloatingHud />
+      </Suspense>
+    );
   }
 
   if (isSnipWindow) {
-    return <RegionSnipOverlay />;
+    return (
+      <Suspense fallback={<div className="h-screen w-screen bg-black" />}>
+        <RegionSnipOverlay />
+      </Suspense>
+    );
   }
 
   if (view === 'snapshot') {
     return (
       <>
-        <SnapshotStudio />
-        <ShortcutsModal />
+        <Suspense fallback={<div className="h-screen w-screen bg-[#111113]" />}>
+          <SnapshotStudio />
+        </Suspense>
+        {shortcutsModalOpen && (
+          <Suspense fallback={null}>
+            <ShortcutsModal />
+          </Suspense>
+        )}
       </>
     );
   }
@@ -198,111 +224,26 @@ export const App: React.FC = () => {
     return (
       <>
         <RecorderSetup />
-        <ShortcutsModal />
+        {shortcutsModalOpen && (
+          <Suspense fallback={null}>
+            <ShortcutsModal />
+          </Suspense>
+        )}
       </>
     );
   }
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#111113] text-[#F5F5F7] overflow-hidden">
-      {/* Apple HIG Flat Desktop Toolbar */}
-      <header className="h-12 px-4 border-b border-[#2E2E34] bg-[#18181B] grid grid-cols-3 items-center gap-4 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <EdSimzLogoMark size={26} className="shrink-0" />
-          <span className="text-[13px] font-semibold tracking-[-0.01em] text-[#F5F5F7] shrink-0">
-            EdSimz Recorder
-          </span>
-          <span className="text-[#52525B]">/</span>
-          <input
-            type="text"
-            aria-label="Project title"
-            value={projectName}
-            onChange={(e) => studioActions.setProjectName(e.target.value)}
-            className="h-7 px-2 rounded-md bg-transparent hover:bg-[#222226] focus:bg-[#222226] border border-transparent focus:border-[#3F3F46] text-xs font-medium text-[#E4E4E7] outline-none w-48 transition"
-          />
-        </div>
-
-        {/* Center Segmented Navigation (Apple HIG Tab / Segmented Control) */}
-        <nav aria-label="Workspace mode" className="justify-self-center">
-          <div className="p-0.5 rounded-lg bg-[#222226] border border-[#2E2E34] flex items-center">
-            <button
-              type="button"
-              onClick={() => studioActions.setView('recorder')}
-              className="px-3.5 py-1 rounded-md text-xs font-medium text-[#A1A1AA] hover:text-[#F5F5F7] cursor-pointer"
-            >
-              Record
-            </button>
-            <button
-              type="button"
-              className="px-3.5 py-1 rounded-md bg-[#34343B] text-xs font-semibold text-[#F5F5F7] cursor-default"
-            >
-              Editor
-            </button>
-            <button
-              type="button"
-              onClick={() => studioActions.setView('snapshot')}
-              className="px-3.5 py-1 rounded-md text-xs font-medium text-[#A1A1AA] hover:text-[#F5F5F7] cursor-pointer"
-            >
-              Snapshots
-            </button>
-          </div>
-        </nav>
-
-        <div className="flex items-center justify-end gap-2">
-          <div className="flex items-center bg-[#222226] p-0.5 rounded-lg border border-[#2E2E34]">
-            <button
-              type="button"
-              disabled={!canUndo}
-              aria-label="Undo"
-              title={`Undo (${shortcuts.undo || 'Ctrl+Z'})`}
-              onClick={() => studioActions.undo()}
-              className="w-7 h-6 rounded-md hover:bg-[#2E2E34] text-[#D4D4D8] disabled:opacity-30 flex items-center justify-center cursor-pointer"
-            >
-              <ArrowArcLeft size={14} />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              aria-label="Redo"
-              title={`Redo (${shortcuts.redo || 'Ctrl+Y'})`}
-              onClick={() => studioActions.redo()}
-              className="w-7 h-6 rounded-md hover:bg-[#2E2E34] text-[#D4D4D8] disabled:opacity-30 flex items-center justify-center cursor-pointer"
-            >
-              <ArrowArcRight size={14} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            title="Customize Keyboard Shortcuts & Hotkeys"
-            onClick={() => studioActions.setShortcutsModalOpen(true)}
-            className="h-7 px-2.5 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#D4D4D8] hover:text-white flex items-center gap-1.5 cursor-pointer"
-          >
-            <GearSix size={14} />
-            <span>Shortcuts</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => studioActions.setView('recorder')}
-            className="h-7 px-3 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#F5F5F7] flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={13} />
-            <span>New Recording</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Center Split: 60fps Compositor Viewport + Right Studio Inspector */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <StudioCanvas />
-        <InspectorPanel />
-      </div>
-
-      {/* Bottom Non-Linear Multi-Track Timeline */}
-      <TimelineEditor />
-      <ShortcutsModal />
-    </div>
+    <>
+      <Suspense fallback={<div className="h-screen w-screen bg-[#111113]" />}>
+        <EditorWorkspace />
+      </Suspense>
+      {shortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsModal />
+        </Suspense>
+      )}
+    </>
   );
 };
 

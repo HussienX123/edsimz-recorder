@@ -15,7 +15,11 @@ declare global {
   interface Window {
     edsimz?: {
       isElectron: boolean;
-      listCaptureSources: () => Promise<CaptureSourceInfo[]>;
+      listFastDisplaySources: () => Promise<CaptureSourceInfo[]>;
+      listCaptureSources: (options?: {
+        includeWindows?: boolean;
+        forceRefresh?: boolean;
+      }) => Promise<CaptureSourceInfo[]>;
       selectCaptureSource: (sourceId: string) => Promise<{ ok: boolean }>;
       getMainClockNow: () => Promise<number>;
       startTelemetry: () => Promise<{
@@ -56,7 +60,7 @@ declare global {
         mimeType?: string;
         error?: string;
       }>;
-      listSystemAudioSources: () => Promise<SystemAudioSourceInfo[]>;
+      listSystemAudioSources: (forceRefresh?: boolean) => Promise<SystemAudioSourceInfo[]>;
       startSystemAudioLoopback: (deviceId: string) => Promise<{ ok: boolean; error?: string }>;
       pauseSystemAudioLoopback: () => Promise<{ ok: boolean }>;
       resumeSystemAudioLoopback: () => Promise<{ ok: boolean }>;

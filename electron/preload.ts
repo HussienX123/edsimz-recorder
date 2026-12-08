@@ -47,7 +47,13 @@ export interface NativeScreenshotResult {
 const edsimzBridge = {
   isElectron: true,
 
-  listCaptureSources: (): Promise<CaptureSourceInfo[]> => ipcRenderer.invoke('sources:list'),
+  listFastDisplaySources: (): Promise<CaptureSourceInfo[]> =>
+    ipcRenderer.invoke('sources:listFast'),
+
+  listCaptureSources: (options?: {
+    includeWindows?: boolean;
+    forceRefresh?: boolean;
+  }): Promise<CaptureSourceInfo[]> => ipcRenderer.invoke('sources:list', options),
 
   selectCaptureSource: (sourceId: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('sources:select', sourceId),
@@ -80,8 +86,8 @@ const edsimzBridge = {
     ipcRenderer.invoke('capture:stopNativeVideo'),
 
   /* ---- Selectable Win32 WASAPI System Audio Loopback Sources ---- */
-  listSystemAudioSources: (): Promise<SystemAudioSourceInfo[]> =>
-    ipcRenderer.invoke('audio:listSystemSources'),
+  listSystemAudioSources: (forceRefresh?: boolean): Promise<SystemAudioSourceInfo[]> =>
+    ipcRenderer.invoke('audio:listSystemSources', forceRefresh),
 
   startSystemAudioLoopback: (deviceId: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('audio:startSystemLoopback', deviceId),

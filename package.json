@@ -1,7 +1,7 @@
 {
   "name": "edsimz-recorder",
   "productName": "EdSimz Recorder",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "author": "HussienX123",
   "homepage": "https://hussienx123.github.io/edsimz-recorder/",
@@ -36,7 +36,7 @@
   "scripts": {
     "icon:gen": "node scripts/generate-icon.mjs",
     "dev:vite": "vite --port 5179 --strictPort",
-    "build:electron": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:uiohook-napi",
+    "build:electron": "node scripts/build-native-helper.mjs && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:uiohook-napi",
     "dev": "npm run build:electron && concurrently -k \"npm:dev:vite\" \"wait-on tcp:5179 && cross-env VITE_DEV_SERVER_URL=http://localhost:5179 electron .\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -13,7 +13,6 @@ import {
   UploadSimple,
   VideoCamera,
 } from '@phosphor-icons/react';
-import { generateInteractiveDemoRecording } from '../engine/recorderSession';
 import { formatTimecode } from '../engine/timelineMath';
 import { formatShortcutBadge } from '../shared/shortcuts';
 import type { CaptureSourceInfo, SystemAudioSourceInfo } from '../shared/types';
@@ -45,7 +44,7 @@ export const RecorderSetup: React.FC = () => {
     minimizeOnStart,
   } = prefs;
 
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'screen' | 'window'>('all');
+  const [sourceFilter, setSourceFilter] = useState<'screen' | 'window' | 'all'>('screen');
   const [loadingSources, setLoadingSources] = useState(false);
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -54,40 +53,9 @@ export const RecorderSetup: React.FC = () => {
   const [busyDemo, setBusyDemo] = useState(false);
 
   const camPreviewRef = useRef<HTMLVideoElement | null>(null);
+  const windowsLoadedRef = useRef(false);
 
-  const refreshSources = useCallback(async () => {
-    setLoadingSources(true);
-    try {
-      if (window.edsimz) {
-        const list = await window.edsimz.listCaptureSources();
-        studioActions.setCachedSources(list);
-      } else {
-        const w = window.screen.width || 1920;
-        const h = window.screen.height || 1080;
-        const browserFallback: CaptureSourceInfo = {
-          id: 'browser:display',
-          name: `Display 1 • Primary (${w}×${h})`,
-          kind: 'screen',
-          thumbnailDataUrl: '',
-          bounds: {
-            x: 0,
-            y: 0,
-            width: w,
-            height: h,
-            scaleFactor: window.devicePixelRatio || 1,
-          },
-          physicalBounds: { x: 0, y: 0, width: w, height: h },
-        };
-        studioActions.setCachedSources([browserFallback]);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingSources(false);
-    }
-  }, []);
-
-  const refreshDevices = useCallback(async () => {
+  const probeBrowserMediaDevices = useCallback(async () => {
     try {
       if (navigator.mediaDevices?.enumerateDevices) {
         const devs = await navigator.mediaDevices.enumerateDevices();
@@ -112,19 +80,111 @@ export const RecorderSetup: React.FC = () => {
         }
       }
     } catch {}
+  }, []);
 
+  const refreshSystemAudio = useCallback(async (forceRefresh = false) => {
     if (window.edsimz?.listSystemAudioSources) {
       try {
-        const sysList = await window.edsimz.listSystemAudioSources();
+        const sysList = await window.edsimz.listSystemAudioSources(forceRefresh);
         setSystemAudioSources(sysList);
       } catch {}
     }
   }, []);
 
+  const refreshSources = useCallback(
+    async (opts?: { includeWindows?: boolean; forceRefresh?: boolean }) => {
+      const includeWindows = Boolean(opts?.includeWindows);
+      if (opts?.forceRefresh || (includeWindows && !windowsLoadedRef.current)) {
+        setLoadingSources(true);
+      }
+      try {
+        if (window.edsimz) {
+          const list = await window.edsimz.listCaptureSources({
+            includeWindows,
+            forceRefresh: opts?.forceRefresh,
+          });
+          if (includeWindows) {
+            windowsLoadedRef.current = true;
+          }
+          studioActions.setCachedSources(list);
+        } else {
+          const w = window.screen.width || 1920;
+          const h = window.screen.height || 1080;
+          const browserFallback: CaptureSourceInfo = {
+            id: 'browser:display',
+            name: `Display 1 • Primary (${w}×${h})`,
+            kind: 'screen',
+            thumbnailDataUrl: '',
+            bounds: {
+              x: 0,
+              y: 0,
+              width: w,
+              height: h,
+              scaleFactor: window.devicePixelRatio || 1,
+            },
+            physicalBounds: { x: 0, y: 0, width: w, height: h },
+          };
+          studioActions.setCachedSources([browserFallback]);
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoadingSources(false);
+      }
+    },
+    []
+  );
+
+  const refreshDevices = useCallback(
+    async (forceRefresh = false) => {
+      await Promise.all([refreshSystemAudio(forceRefresh), probeBrowserMediaDevices()]);
+    },
+    [refreshSystemAudio, probeBrowserMediaDevices]
+  );
+
+  // Instant non-blocking startup hydration:
+  // 1) < 1 ms synchronous Electron display metadata so all Display cards render on Frame 1
+  // 2) ~60-110 ms off-thread live display thumbnails + WASAPI audio devices from pre-warmed native helper
+  // 3) Deferred camera driver probe (150 ms) after first paint; Window thumbnails load lazily on tab click
   useEffect(() => {
-    refreshSources();
-    refreshDevices();
-  }, [refreshSources, refreshDevices]);
+    let cancelled = false;
+
+    if (window.edsimz) {
+      if (studioActions.getState().cachedSources.length === 0 && window.edsimz.listFastDisplaySources) {
+        window.edsimz
+          .listFastDisplaySources()
+          .then((fastList) => {
+            if (!cancelled && studioActions.getState().cachedSources.length === 0 && fastList.length > 0) {
+              studioActions.setCachedSources(fastList);
+            }
+          })
+          .catch(() => {});
+      }
+
+      void refreshSources({ includeWindows: false });
+      void refreshSystemAudio(false);
+    } else {
+      void refreshSources({ includeWindows: false });
+    }
+
+    const mediaTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        void probeBrowserMediaDevices();
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(mediaTimer);
+    };
+  }, [refreshSources, refreshSystemAudio, probeBrowserMediaDevices]);
+
+  // Load Window thumbnails on demand as soon as the user switches to "Windows" or "All"
+  useEffect(() => {
+    if (sourceFilter !== 'screen' && window.edsimz && !windowsLoadedRef.current) {
+      void refreshSources({ includeWindows: true });
+    }
+  }, [sourceFilter, refreshSources]);
 
   useEffect(() => {
     let activeStream: MediaStream | null = null;
@@ -159,6 +219,7 @@ export const RecorderSetup: React.FC = () => {
     studioActions.setRecordingError(null);
     setBusyDemo(true);
     try {
+      const { generateInteractiveDemoRecording } = await import('../engine/recorderSession');
       const demo = await generateInteractiveDemoRecording();
       studioActions.loadCompletedRecording(demo, 'Sample Project');
     } catch (err) {
@@ -348,7 +409,7 @@ export const RecorderSetup: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <div className="p-0.5 rounded-lg bg-[#1C1C20] border border-[#2E2E34] flex items-center">
-                {(['all', 'screen', 'window'] as const).map((tab) => (
+                {(['screen', 'window', 'all'] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -359,7 +420,7 @@ export const RecorderSetup: React.FC = () => {
                         : 'text-[#A1A1AA] hover:text-[#F5F5F7]'
                     }`}
                   >
-                    {tab === 'all' ? 'All' : tab === 'screen' ? 'Displays' : 'Windows'}
+                    {tab === 'screen' ? 'Displays' : tab === 'window' ? 'Windows' : 'All'}
                   </button>
                 ))}
               </div>
@@ -368,8 +429,11 @@ export const RecorderSetup: React.FC = () => {
                 type="button"
                 aria-label="Refresh capture sources"
                 onClick={() => {
-                  refreshSources();
-                  refreshDevices();
+                  void refreshSources({
+                    includeWindows: sourceFilter !== 'screen',
+                    forceRefresh: true,
+                  });
+                  void refreshDevices(true);
                 }}
                 title="Refresh capture sources and audio devices"
                 className="w-8 h-8 rounded-lg bg-[#1C1C20] hover:bg-[#26262C] border border-[#2E2E34] text-[#D4D4D8] flex items-center justify-center cursor-pointer"

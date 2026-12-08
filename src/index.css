@@ -2,8 +2,8 @@
 
 @layer base {
   :root {
-    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
-    --font-mono: "SF Mono", "JetBrains Mono", Consolas, monospace;
+    --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", "SF Mono", "JetBrains Mono", ui-monospace, monospace;
 
     --surface-canvas: #111113;
     --surface-window: #18181b;

@@ -23,18 +23,29 @@ export const ShortcutsModal: React.FC = () => {
 
   const [listeningId, setListeningId] = useState<ShortcutActionId | null>(null);
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
+  const wasSuspendedRef = React.useRef(false);
 
   // Suspend OS global shortcuts while listening so pressing F9 or Alt+Shift+C binds the key instead of firing it
   useEffect(() => {
     if (!open) {
       setListeningId(null);
       setValidationMsg(null);
-      window.edsimz?.setShortcutsSuspended(false).catch(() => {});
+      if (wasSuspendedRef.current) {
+        wasSuspendedRef.current = false;
+        window.edsimz?.setShortcutsSuspended(false).catch(() => {});
+      }
       return;
     }
-    window.edsimz?.setShortcutsSuspended(listeningId !== null).catch(() => {});
+    const shouldSuspend = listeningId !== null;
+    if (shouldSuspend !== wasSuspendedRef.current) {
+      wasSuspendedRef.current = shouldSuspend;
+      window.edsimz?.setShortcutsSuspended(shouldSuspend).catch(() => {});
+    }
     return () => {
-      window.edsimz?.setShortcutsSuspended(false).catch(() => {});
+      if (wasSuspendedRef.current) {
+        wasSuspendedRef.current = false;
+        window.edsimz?.setShortcutsSuspended(false).catch(() => {});
+      }
     };
   }, [open, listeningId]);
 
