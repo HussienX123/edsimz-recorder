@@ -6,13 +6,15 @@ release/
 *.zip
 *.log
 
-# Rust fframes build cache & scratch inspection frames
+# Rust fframes & Remotion build cache / scratch inspection frames
 showcase/target/
 showcase/frames/
 showcase/strip.png
 showcase/onion.png
 showcase/out.mp4
 showcase/out.webm
+remotion-showcase/node_modules/
+remotion-showcase/out/
 
 # OS & editor files
 .DS_Store

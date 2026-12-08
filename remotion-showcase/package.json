@@ -1,0 +1,21 @@
+{
+  "name": "edsimz-remotion-showcase",
+  "version": "1.2.0",
+  "private": true,
+  "scripts": {
+    "sfx": "node scripts/generate-foley-sfx.mjs",
+    "render:raw": "remotion render src/index.ts EdSimzShowcase out/video-silent.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render": "node scripts/build-showcase.mjs"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.276",
+    "@remotion/renderer": "4.0.276",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "remotion": "4.0.276"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "typescript": "^5.7.3"
+  }
+}

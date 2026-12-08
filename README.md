@@ -35,28 +35,28 @@
   </a>
 </div>
 
-> **Watch the full 1080p motion-graphic showcase with stereo studio audio (rendered programmatically in Rust with [`fframes`](https://github.com/dmtrKovalenko/fframes)):**
-> **[https://hussienx123.github.io/edsimz-recorder/](https://hussienx123.github.io/edsimz-recorder/)** or download **[`edsimz-recorder-showcase.mp4`](https://github.com/HussienX123/edsimz-recorder/releases/download/v1.1.0/edsimz-recorder-showcase.mp4)**.
+> **Watch the full 1080p 60fps motion-graphic &amp; workflow showcase with tactile physical foley SFX (rendered programmatically with [Remotion](https://www.remotion.dev/) + FFmpeg):**
+> **[https://hussienx123.github.io/edsimz-recorder/](https://hussienx123.github.io/edsimz-recorder/)** or download **[`edsimz-recorder-showcase.mp4`](https://github.com/HussienX123/edsimz-recorder/releases/download/v1.2.0/edsimz-recorder-showcase.mp4)**.
 
 <table>
   <tr>
     <td width="50%">
-      <img src="./docs/assets/scene-1-physics.png" alt="EdSimz Recorder 2-tau Lookahead Spring Cursor Smoothing vs Raw Mouse Jitter" />
-      <sub><strong>01 &bull; Zero-Lag 2&tau; Cursor Physics:</strong> Win32 mouse hooks smoothed 104 ms ahead with 0.0 ms click lag.</sub>
+      <img src="./docs/assets/scene-1-physics.png" alt="EdSimz Recorder Multi-Monitor Physical DPI Setup, WASAPI System Audio Selector & OBS-Style F9 Hotkey" />
+      <sub><strong>01 &bull; Dual-Screen Setup, WASAPI Loopback &amp; F9 Hotkey:</strong> Selectable system audio endpoints, Per-Monitor-V2 cursor-free capture, and OBS-style <code>F9</code> start/stop.</sub>
     </td>
     <td width="50%">
-      <img src="./docs/assets/scene-2-cage.png" alt="EdSimz Recorder 45% Deadzone Camera Cage Automatic Click Zoom" />
-      <sub><strong>02 &bull; 45% Deadzone Camera Cage:</strong> Automatic click and dwell zoom without motion sickness.</sub>
+      <img src="./docs/assets/scene-2-cage.png" alt="EdSimz Recorder Smart Input-Field Auto-Zoom and Zero-Lag Vector Cursor" />
+      <sub><strong>02 &bull; Smart Input-Field Auto-Zoom:</strong> Detects focused input boxes via UI Automation &amp; locks steady while typing — ignoring parked mouse drift.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="./docs/assets/scene-3-timeline.png" alt="EdSimz Recorder Dual-Monitor Physical DPI Capture and Multi-Track Video Audio Timeline Editor" />
-      <sub><strong>03 &bull; Dual-Screen &amp; Multi-Track Timeline:</strong> True physical DPI displays plus Video, Zoom, System Audio &amp; Mic lanes.</sub>
+      <img src="./docs/assets/scene-3-timeline.png" alt="EdSimz Recorder Multi-Track Video, Audio, Gradient Backdrops & On-Screen Text Editor" />
+      <sub><strong>03 &bull; Multi-Track Video, Audio &amp; On-Screen Text:</strong> Rich studio gradient/mesh backdrops, draggable on-screen text, and multi-track waveforms.</sub>
     </td>
     <td width="50%">
-      <img src="./docs/assets/scene-4-snapshots.png" alt="EdSimz Recorder Alt+Shift+C Code Snapshot Studio and 4K Hardware WebCodecs Export" />
-      <sub><strong>04 &bull; Code Snapshots &amp; 4K WebCodecs:</strong> Global <code>Alt+Shift+C</code> region/code cards and sequential hardware MP4/WebM export.</sub>
+      <img src="./docs/assets/scene-4-snapshots.png" alt="EdSimz Recorder Multi-Screen Snipping-Tool Screenshot Studio and Custom Keyboard Shortcuts" />
+      <sub><strong>04 &bull; Snipping-Tool Screenshots &amp; Custom Shortcuts:</strong> Multi-screen dimmed region/full-screen snips, 2&times; Retina PNG cards, and customizable hotkeys.</sub>
     </td>
   </tr>
 </table>
@@ -72,7 +72,10 @@
 - **EdSimz Recorder prevents motion sickness** using a 45% deadzone camera cage during automatic click and dwell zooms.
 - **EdSimz Recorder captures dual and multi-monitor hybrid-GPU setups** at true physical pixel DPI plus panoramic all-screen recording.
 - **EdSimz Recorder includes a multi-track timeline editor** for video cuts, zoom blocks, system audio, voiceover mic, and music.
-- **EdSimz Recorder includes a global Screenshot &amp; Code Snapshot Studio** (`Alt + Shift + C`) for bordered 2&times;/3&times; Retina PNG cards.
+- **EdSimz Recorder locks auto-zoom onto input fields** via Windows UI Automation &amp; typing detection, holding the camera steady while you type even if you nudge the mouse aside.
+- **EdSimz Recorder lets you choose any System Audio output source** (Speakers, HDMI/DisplayPort Monitor, Virtual Headphones) via native Win32 WASAPI Loopback alongside Microphone and Webcam.
+- **EdSimz Recorder includes OBS-style customizable global hotkeys** (`F9` Start/Stop Recording, `F10` Pause/Resume, `Alt+Shift+C` Multi-Screen Snipping Tool, `Alt+Shift+F` Instant Full Screen, `Ctrl+S` Save/Export).
+- **EdSimz Recorder includes interactive On-Screen Text &amp; Studio Gradient Backdrops** for both video editing and 2&times;/3&times; Retina screenshots.
 - **EdSimz Recorder runs 100% locally offline** with zero accounts, zero cloud uploads, and zero telemetry servers.
 
 ---
@@ -140,17 +143,18 @@ Instead of seeking an HTML5 `<video>` element frame-by-frame (which causes $O(N 
 
 ---
 
-## Motion-Graphic Showcase Scenes (`showcase/` — Built with `fframes`)
+## Motion-Graphic &amp; Workflow Showcase (`remotion-showcase/` — Built with Remotion + FFmpeg)
 
-The repository includes its own programmatic motion-graphic video project in [`showcase/`](./showcase) built in Rust with [`dmtrKovalenko/fframes`](https://github.com/dmtrKovalenko/fframes):
+The repository includes its programmatic 1080p 60fps showcase film in [`remotion-showcase/`](./remotion-showcase) built with **Remotion** and **FFmpeg** (with frame-accurate physical foley UI sound effects and zero background music):
 
-| Scene | Timestamp | Mechanical Highlight |
+| Act | Timestamp | Showcase Highlight |
 | :--- | :--- | :--- |
-| **01 &bull; Cursor Physics** | `00:00 – 00:05` | Raw jittery OS mouse input vs. `2τ` lookahead spring vector cursor &amp; click shockwave |
-| **02 &bull; 45% Camera Cage** | `00:05 – 00:10` | `1.72×` automatic click zoom locking `0.0 px` drift inside the 45% deadzone cage |
-| **03 &bull; Multi-Track Studio** | `00:10 – 00:16` | Dual physical displays (`1920×1080` + `2400×1350`) + Video, Zoom, System Audio &amp; Mic lanes |
-| **04 &bull; Snapshots &amp; 4K** | `00:16 – 00:21` | `Alt+Shift+C` macOS-framed TypeScript code card + sequential hardware WebCodecs export |
-| **05 &bull; Open-Source Finale** | `00:21 – 00:26` | Custom geometric app icon + `$0 Free Forever • Zero Watermarks • 100% Local & MIT` |
+| **01 &bull; Competitor Takedown** | `00:00 – 00:05.5` | Crosses out Camtasia ($180/yr), Screen Studio ($229 macOS-only), Loom, OBS &amp; Cursorful (`✕`) and reveals EdSimz Recorder ($0 MIT) |
+| **02 &bull; Dual-Screen &amp; `F9`** | `00:05.5 – 00:10.5` | Per-Monitor-V2 dual-display picker, WASAPI System Audio Source selector, and OBS-style `F9` start/stop hotkey |
+| **03 &bull; Smart Input Auto-Zoom** | `00:10.5 – 00:17.7` | Cursor-free capture + custom 4K vector pointer locking `2.20×` onto an input field throughout typing |
+| **04 &bull; Multi-Track Studio** | `00:17.7 – 00:23.8` | Gradient &amp; mesh stage backdrops, draggable On-Screen Text, and Video / Zoom / System Audio / Mic timeline |
+| **05 &bull; Snipping Tool &amp; Hotkeys** | `00:23.8 – 00:28.2` | Windows Snipping-Tool multi-screen dimmed area/full-screen capture, 2&times; Retina PNG save (`Ctrl+S`), and Shortcuts modal |
+| **06 &bull; Open-Source Finale** | `00:28.2 – 00:31.0` | `v1.2` emblem + `$0 Free Forever • MIT Open Source • Windows 10 & 11 • 4K 60fps WebCodecs` |
 
 ---
 
