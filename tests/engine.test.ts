@@ -223,4 +223,79 @@ describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine'
     studioActions.deleteSnapshotAnnotation(snapTxtId);
     expect(studioActions.getState().snapshotAnnotations).toHaveLength(0);
   });
+
+  it('locks smart auto-zoom onto input fields throughout typing even when mouse moves away, filters drags, and aims pre-rolls at destination targets', () => {
+    const mouseEvents: MouseTelemetryEvent[] = [
+      // Pure window drag from (0.15, 0.2) -> (0.65, 0.55) at t = 600..1100ms: MUST be ignored!
+      { timeMs: 600, normX: 0.15, normY: 0.2, screenX: 150, screenY: 200, type: 'down', cursor: 'default' },
+      { timeMs: 1100, normX: 0.65, normY: 0.55, screenX: 650, screenY: 550, type: 'up', cursor: 'default' },
+      // User clicks left edge of a search input at t = 2200ms (0.34, 0.28)
+      { timeMs: 2200, normX: 0.34, normY: 0.28, screenX: 340, screenY: 280, type: 'down', cursor: 'text' },
+      { timeMs: 2290, normX: 0.34, normY: 0.28, screenX: 340, screenY: 280, type: 'up', cursor: 'text' },
+      // User parks mouse far away at (0.88, 0.82) while typing!
+      { timeMs: 2600, normX: 0.88, normY: 0.82, screenX: 880, screenY: 820, type: 'move', cursor: 'default' },
+      { timeMs: 4800, normX: 0.88, normY: 0.82, screenX: 880, screenY: 820, type: 'move', cursor: 'default' },
+    ];
+
+    // Typing burst lasts from 2400ms all the way to 4600ms
+    const typingEvents: number[] = [];
+    for (let t = 2400; t <= 4600; t += 110) {
+      typingEvents.push(t);
+    }
+
+    // OS UI Automation reports the full search input box centered at (0.50, 0.28)
+    const inputFocusEvents = [
+      {
+        timeMs: 2220,
+        normX: 0.5,
+        normY: 0.28,
+        normW: 0.36,
+        normH: 0.06,
+        controlType: 'edit' as const,
+      },
+    ];
+
+    const zooms = generateAutoZoomSegments(
+      mouseEvents,
+      [],
+      8000,
+      'moderate',
+      typingEvents,
+      inputFocusEvents
+    );
+
+    // Window drag was filtered out; only the input-field zoom was created!
+    expect(zooms).toHaveLength(1);
+    const inputZoom = zooms[0];
+    expect(inputZoom.focusReason).toBe('input');
+    expect(inputZoom.mode).toBe('manual');
+    // Framed on the geometric center of the input box (0.50), not the far-left click (0.34)
+    expect(inputZoom.targetX).toBeCloseTo(0.5, 2);
+    expect(inputZoom.targetY).toBeCloseTo(0.28, 2);
+    // Held all the way through typing (4600ms) + reading hold (>5700ms)
+    expect(inputZoom.endMs).toBeGreaterThanOrEqual(5800);
+
+    // Camera stays locked on the input field at t = 3800ms even though mouse parked at (0.88, 0.82)!
+    const cursorTrack = buildSmoothedCursorTrack(mouseEvents, 8000, 'smooth');
+    const camTrack = buildCameraViewTrack(zooms, cursorTrack, 8000, true);
+    const typingFrame = camTrack.viewAt(3800);
+    expect(typingFrame.centerX).toBeCloseTo(0.5, 2);
+    expect(typingFrame.centerY).toBeCloseTo(clampViewportCenter(0.28, inputZoom.scale), 2);
+
+    // Pre-roll destination aiming check for follow-cursor zooms
+    const approachMouse: MouseTelemetryEvent[] = [
+      { timeMs: 0, normX: 0.12, normY: 0.14, screenX: 120, screenY: 140, type: 'move', cursor: 'default' },
+      { timeMs: 1100, normX: 0.18, normY: 0.18, screenX: 180, screenY: 180, type: 'move', cursor: 'default' },
+      { timeMs: 1600, normX: 0.82, normY: 0.76, screenX: 820, screenY: 760, type: 'down', cursor: 'pointer' },
+      { timeMs: 1690, normX: 0.82, normY: 0.76, screenX: 820, screenY: 760, type: 'up', cursor: 'pointer' },
+    ];
+    const clickZooms = generateAutoZoomSegments(approachMouse, [], 4500, 'moderate');
+    expect(clickZooms).toHaveLength(1);
+    const approachCursor = buildSmoothedCursorTrack(approachMouse, 4500, 'smooth');
+    const approachCam = buildCameraViewTrack(clickZooms, approachCursor, 4500, true);
+    // By click arrival (t = 1600ms), camera has already aimed directly toward destination (0.82, 0.76)
+    const arrivalView = approachCam.viewAt(1600);
+    expect(arrivalView.centerX).toBeGreaterThan(0.65);
+    expect(arrivalView.centerY).toBeGreaterThan(0.62);
+  });
 });

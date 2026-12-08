@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CaptureSourceInfo, RawHookEvent } from '../src/shared/types';
+import type {
+  CaptureSourceInfo,
+  RawHookEvent,
+  SystemAudioSourceInfo,
+} from '../src/shared/types';
 
 export interface HudStatePayload {
   isRecording: boolean;
@@ -73,6 +77,27 @@ const edsimzBridge = {
 
   stopNativeVideoCapture: (): Promise<{ ok: boolean; bytes?: Uint8Array; mimeType?: string; error?: string }> =>
     ipcRenderer.invoke('capture:stopNativeVideo'),
+
+  /* ---- Selectable Win32 WASAPI System Audio Loopback Sources ---- */
+  listSystemAudioSources: (): Promise<SystemAudioSourceInfo[]> =>
+    ipcRenderer.invoke('audio:listSystemSources'),
+
+  startSystemAudioLoopback: (deviceId: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('audio:startSystemLoopback', deviceId),
+
+  pauseSystemAudioLoopback: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('audio:pauseSystemLoopback'),
+
+  resumeSystemAudioLoopback: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('audio:resumeSystemLoopback'),
+
+  stopSystemAudioLoopback: (): Promise<{
+    ok: boolean;
+    bytes?: Uint8Array;
+    mimeType?: string;
+    peaks?: number[];
+    error?: string;
+  }> => ipcRenderer.invoke('audio:stopSystemLoopback'),
 
   /* ---- High-DPI Cursor-Free Native Screenshot & Interactive Region Snip ---- */
   captureSourceScreenshot: (payload: {

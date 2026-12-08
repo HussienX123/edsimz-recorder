@@ -19,7 +19,7 @@ import {
   type ActiveRecordingController,
 } from '../engine/recorderSession';
 import { formatTimecode } from '../engine/timelineMath';
-import type { CaptureSourceInfo } from '../shared/types';
+import type { CaptureSourceInfo, SystemAudioSourceInfo } from '../shared/types';
 import { studioActions, useStudioStore } from '../store/studioStore';
 import {
   EdSimzLogoMark,
@@ -37,9 +37,10 @@ export const RecorderSetup: React.FC = () => {
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [systemAudioSources, setSystemAudioSources] = useState<SystemAudioSourceInfo[]>([]);
   const [selectedMicId, setSelectedMicId] = useState<string>('none');
   const [selectedCamId, setSelectedCamId] = useState<string>('none');
-  const [captureSystemAudio, setCaptureSystemAudio] = useState(true);
+  const [selectedSysAudioId, setSelectedSysAudioId] = useState<string>('default');
   const [targetFps, setTargetFps] = useState<30 | 60>(60);
   const [useCountdown, setUseCountdown] = useState(true);
   const [minimizeOnStart, setMinimizeOnStart] = useState(true);
@@ -92,12 +93,37 @@ export const RecorderSetup: React.FC = () => {
   }, [selectedSourceId]);
 
   const refreshDevices = useCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
     try {
-      const devs = await navigator.mediaDevices.enumerateDevices();
-      setMics(devs.filter((d) => d.kind === 'audioinput'));
-      setCameras(devs.filter((d) => d.kind === 'videoinput'));
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        setMics(devs.filter((d) => d.kind === 'audioinput'));
+        setCameras(devs.filter((d) => d.kind === 'videoinput'));
+
+        if (!window.edsimz?.listSystemAudioSources) {
+          const browserOutputs = devs
+            .filter(
+              (d) =>
+                d.kind === 'audiooutput' &&
+                d.deviceId &&
+                d.deviceId !== 'default' &&
+                d.deviceId !== 'communications'
+            )
+            .map((d, idx) => ({
+              id: d.deviceId,
+              name: d.label || `System Output ${idx + 1}`,
+              isDefault: idx === 0,
+            }));
+          setSystemAudioSources(browserOutputs);
+        }
+      }
     } catch {}
+
+    if (window.edsimz?.listSystemAudioSources) {
+      try {
+        const sysList = await window.edsimz.listSystemAudioSources();
+        setSystemAudioSources(sysList);
+      } catch {}
+    }
   }, []);
 
   useEffect(() => {
@@ -198,7 +224,8 @@ export const RecorderSetup: React.FC = () => {
     try {
       const controller = await startStudioRecordingSession({
         source: chosenSource,
-        captureSystemAudio,
+        captureSystemAudio: selectedSysAudioId !== 'none',
+        systemAudioDeviceId: selectedSysAudioId === 'none' ? null : selectedSysAudioId,
         micDeviceId: selectedMicId === 'none' ? null : selectedMicId,
         webcamDeviceId: selectedCamId === 'none' ? null : selectedCamId,
         targetFps,
@@ -423,8 +450,11 @@ export const RecorderSetup: React.FC = () => {
               <button
                 type="button"
                 aria-label="Refresh capture sources"
-                onClick={refreshSources}
-                title="Refresh capture sources"
+                onClick={() => {
+                  refreshSources();
+                  refreshDevices();
+                }}
+                title="Refresh capture sources and audio devices"
                 className="w-8 h-8 rounded-lg bg-[#1C1C20] hover:bg-[#26262C] border border-[#2E2E34] text-[#D4D4D8] flex items-center justify-center cursor-pointer"
               >
                 <ArrowsClockwise size={15} className={loadingSources ? 'animate-spin' : ''} />
@@ -556,22 +586,36 @@ export const RecorderSetup: React.FC = () => {
               </select>
             </div>
 
+            {/* System Audio Source Selector */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-[#D4D4D8] flex items-center gap-1.5">
+                <SpeakerHigh size={14} className="text-[#A1A1AA]" />
+                <span>System Audio Source</span>
+              </label>
+              <select
+                disabled={Boolean(activeController)}
+                value={selectedSysAudioId}
+                onChange={(e) => setSelectedSysAudioId(e.target.value)}
+                className="h-9 px-2.5 rounded-lg bg-[#222226] border border-[#32323A] text-xs text-[#F5F5F7] outline-none"
+              >
+                <option value="none">Off</option>
+                <option value="default">
+                  {(() => {
+                    const def = systemAudioSources.find((s) => s.isDefault);
+                    return def ? `Default Output (${def.name})` : 'Default System Output';
+                  })()}
+                </option>
+                {systemAudioSources.map((src) => (
+                  <option key={src.id} value={src.id}>
+                    {src.name}
+                    {src.isDefault ? ' • Default' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Grouped Options Card */}
             <div className="p-3.5 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-3">
-              <label className="flex items-center justify-between text-xs text-[#E4E4E7] cursor-pointer">
-                <span className="flex items-center gap-2">
-                  <SpeakerHigh size={14} className="text-[#A1A1AA]" />
-                  <span>System Audio</span>
-                </span>
-                <input
-                  type="checkbox"
-                  disabled={Boolean(activeController)}
-                  checked={captureSystemAudio}
-                  onChange={(e) => setCaptureSystemAudio(e.target.checked)}
-                  className="accent-[#0A84FF] w-4 h-4"
-                />
-              </label>
-
               <label className="flex items-center justify-between text-xs text-[#E4E4E7] cursor-pointer">
                 <span>3-Second Countdown</span>
                 <input

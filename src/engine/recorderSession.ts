@@ -1,10 +1,12 @@
 import type {
   CaptureSourceInfo,
+  InputFocusTelemetryEvent,
   KeyChordTelemetryEvent,
   MouseTelemetryEvent,
   PauseInterval,
   RawHookEvent,
   RecordingTelemetryBundle,
+  SystemAudioSourceInfo,
 } from '../shared/types';
 import { synthesizeDemoAudioWavBlob } from './audioUtils';
 
@@ -51,6 +53,17 @@ declare global {
         ok: boolean;
         bytes?: Uint8Array;
         mimeType?: string;
+        error?: string;
+      }>;
+      listSystemAudioSources: () => Promise<SystemAudioSourceInfo[]>;
+      startSystemAudioLoopback: (deviceId: string) => Promise<{ ok: boolean; error?: string }>;
+      pauseSystemAudioLoopback: () => Promise<{ ok: boolean }>;
+      resumeSystemAudioLoopback: () => Promise<{ ok: boolean }>;
+      stopSystemAudioLoopback: () => Promise<{
+        ok: boolean;
+        bytes?: Uint8Array;
+        mimeType?: string;
+        peaks?: number[];
         error?: string;
       }>;
       captureSourceScreenshot: (payload: {
@@ -205,6 +218,7 @@ async function calibrateMainToRendererOffsetMs(): Promise<number> {
 export interface StartRecordingParams {
   source: CaptureSourceInfo;
   captureSystemAudio: boolean;
+  systemAudioDeviceId?: string | null;
   micDeviceId: string | null;
   webcamDeviceId: string | null;
   targetFps: 30 | 60;
@@ -214,8 +228,16 @@ export interface StartRecordingParams {
 export async function startStudioRecordingSession(
   params: StartRecordingParams
 ): Promise<ActiveRecordingController> {
-  const { source, captureSystemAudio, micDeviceId, webcamDeviceId, targetFps, minimizeOnStart } =
-    params;
+  const {
+    source,
+    captureSystemAudio,
+    systemAudioDeviceId,
+    micDeviceId,
+    webcamDeviceId,
+    targetFps,
+    minimizeOnStart,
+  } = params;
+  const wantSystemAudio = captureSystemAudio && systemAudioDeviceId !== 'none';
 
   if (window.edsimz) {
     await window.edsimz.selectCaptureSource(source.id);
@@ -281,6 +303,21 @@ export async function startStudioRecordingSession(
 
   let displayStream: MediaStream | null = null;
   let systemAudioStream: MediaStream | null = null;
+  let usingNativeWasapiAudio = false;
+
+  // Start selectable Win32 WASAPI device-specific system audio loopback if enabled
+  if (wantSystemAudio && window.edsimz?.startSystemAudioLoopback) {
+    try {
+      const wasapiRes = await window.edsimz.startSystemAudioLoopback(
+        systemAudioDeviceId || 'default'
+      );
+      if (wasapiRes.ok) {
+        usingNativeWasapiAudio = true;
+      }
+    } catch (err) {
+      console.warn('Native WASAPI loopback unavailable, falling back to Chromium loopback:', err);
+    }
+  }
 
   if (window.edsimz) {
     const nativeRes = await window.edsimz.startNativeVideoCapture({
@@ -307,8 +344,8 @@ export async function startStudioRecordingSession(
         firstFrameRawMs = nativeRes.firstFrameMainClockMs + mainClockOffsetMs;
       }
 
-      // Acquire Windows WASAPI system loopback audio separately if enabled
-      if (captureSystemAudio) {
+      // Fallback to Chromium default loopback ONLY if native WASAPI loopback did not start
+      if (wantSystemAudio && !usingNativeWasapiAudio) {
         try {
           const loopback = await navigator.mediaDevices.getDisplayMedia({
             video: {
@@ -318,7 +355,6 @@ export async function startStudioRecordingSession(
             } as MediaTrackConstraints,
             audio: true,
           });
-          // Immediately stop dummy video track so ONLY zero-CPU loopback audio stays open
           loopback.getVideoTracks().forEach((t) => t.stop());
           const sysTracks = loopback.getAudioTracks();
           if (sysTracks.length > 0) {
@@ -340,7 +376,7 @@ export async function startStudioRecordingSession(
         height: { ideal: 2160 },
         cursor: 'never',
       } as MediaTrackConstraints,
-      audio: captureSystemAudio,
+      audio: wantSystemAudio && !usingNativeWasapiAudio,
     });
 
     const videoTrack = displayStream.getVideoTracks()[0];
@@ -356,9 +392,11 @@ export async function startStudioRecordingSession(
     osCursorBaked = trackSettings.cursor !== 'never';
     firstFrameRawMs = performance.now();
 
-    const sysTracks = displayStream.getAudioTracks();
-    if (sysTracks.length > 0) {
-      systemAudioStream = new MediaStream(sysTracks);
+    if (!usingNativeWasapiAudio) {
+      const sysTracks = displayStream.getAudioTracks();
+      if (sysTracks.length > 0) {
+        systemAudioStream = new MediaStream(sysTracks);
+      }
     }
   }
 
@@ -554,6 +592,9 @@ export async function startStudioRecordingSession(
       if (usingNativeCursorFreeVideo && window.edsimz) {
         window.edsimz.pauseNativeVideoCapture().catch(() => {});
       }
+      if (usingNativeWasapiAudio && window.edsimz?.pauseSystemAudioLoopback) {
+        window.edsimz.pauseSystemAudioLoopback().catch(() => {});
+      }
       if (screenRecorder?.state === 'recording') screenRecorder.pause();
       if (sysAudioRecorder?.state === 'recording') sysAudioRecorder.pause();
       if (webcamRecorder?.state === 'recording') webcamRecorder.pause();
@@ -570,6 +611,9 @@ export async function startStudioRecordingSession(
       paused = false;
       if (usingNativeCursorFreeVideo && window.edsimz) {
         window.edsimz.resumeNativeVideoCapture().catch(() => {});
+      }
+      if (usingNativeWasapiAudio && window.edsimz?.resumeSystemAudioLoopback) {
+        window.edsimz.resumeSystemAudioLoopback().catch(() => {});
       }
       if (screenRecorder?.state === 'paused') screenRecorder.resume();
       if (sysAudioRecorder?.state === 'paused') sysAudioRecorder.resume();
@@ -605,16 +649,43 @@ export async function startStudioRecordingSession(
           rec.stop();
         });
 
-      const [nativeStopRes, fallbackScreenBlob, systemAudioBlob, webcamBlob, micBlob] =
-        await Promise.all([
-          usingNativeCursorFreeVideo && window.edsimz
-            ? window.edsimz.stopNativeVideoCapture()
-            : Promise.resolve(null),
-          finalizeRecorder(screenRecorder, screenChunks, 'video/webm'),
-          finalizeRecorder(sysAudioRecorder, sysAudioChunks, 'audio/webm'),
-          finalizeRecorder(webcamRecorder, webcamChunks, 'video/webm'),
-          finalizeRecorder(micRecorder, micChunks, 'audio/webm'),
-        ]);
+      const [
+        nativeStopRes,
+        wasapiAudioRes,
+        fallbackScreenBlob,
+        fallbackSystemAudioBlob,
+        webcamBlob,
+        micBlob,
+      ] = await Promise.all([
+        usingNativeCursorFreeVideo && window.edsimz
+          ? window.edsimz.stopNativeVideoCapture()
+          : Promise.resolve(null),
+        usingNativeWasapiAudio && window.edsimz?.stopSystemAudioLoopback
+          ? window.edsimz.stopSystemAudioLoopback()
+          : Promise.resolve(null),
+        finalizeRecorder(screenRecorder, screenChunks, 'video/webm'),
+        finalizeRecorder(sysAudioRecorder, sysAudioChunks, 'audio/webm'),
+        finalizeRecorder(webcamRecorder, webcamChunks, 'video/webm'),
+        finalizeRecorder(micRecorder, micChunks, 'audio/webm'),
+      ]);
+
+      let systemAudioBlob: Blob | null = fallbackSystemAudioBlob;
+      if (wasapiAudioRes && wasapiAudioRes.ok && wasapiAudioRes.bytes) {
+        systemAudioBlob = new Blob([wasapiAudioRes.bytes as BlobPart], {
+          type: wasapiAudioRes.mimeType || 'audio/wav',
+        });
+        if (wasapiAudioRes.peaks && wasapiAudioRes.peaks.length > 0) {
+          systemWaveformPeaks.length = 0;
+          systemWaveformPeaks.push(...wasapiAudioRes.peaks);
+          if (combinedPeaks.length === 0) {
+            combinedPeaks.push(...wasapiAudioRes.peaks);
+          } else {
+            for (let i = 0; i < Math.min(combinedPeaks.length, wasapiAudioRes.peaks.length); i++) {
+              combinedPeaks[i] = Math.max(combinedPeaks[i], wasapiAudioRes.peaks[i]);
+            }
+          }
+        }
+      }
 
       if (window.edsimz) {
         await window.edsimz.stopTelemetry();
@@ -643,10 +714,18 @@ export async function startStudioRecordingSession(
         computeTimelineTimeMs(stopRawMs, firstFrameRawMs, pauses)
       );
 
-      // Normalize mouse & key telemetry into [0..1] captured source bounds
+      // Normalize mouse, key, typing & UIAutomation input-focus telemetry into [0..1] captured source bounds
       const b = effectiveBounds;
+      const physRect = effectivePhysicalBounds || {
+        x: Math.round(b.x * (b.scaleFactor || 1)),
+        y: Math.round(b.y * (b.scaleFactor || 1)),
+        width: Math.max(1, Math.round(b.width * (b.scaleFactor || 1))),
+        height: Math.max(1, Math.round(b.height * (b.scaleFactor || 1))),
+      };
       const mouseEvents: MouseTelemetryEvent[] = [];
       const keyChords: KeyChordTelemetryEvent[] = [];
+      const typingEvents: number[] = [];
+      const inputFocusEvents: InputFocusTelemetryEvent[] = [];
 
       for (const ev of rawHookEvents) {
         const timeMs = computeTimelineTimeMs(ev.rawTimeMs, firstFrameRawMs, pauses);
@@ -693,6 +772,37 @@ export async function startStudioRecordingSession(
             timeMs,
             label: ev.chordLabel,
           });
+        } else if (ev.kind === 'typing') {
+          typingEvents.push(Math.round(timeMs));
+        } else if (
+          ev.kind === 'input-focus' &&
+          ev.physX !== undefined &&
+          ev.physY !== undefined &&
+          ev.physW !== undefined &&
+          ev.physH !== undefined
+        ) {
+          const cx = ev.physX + ev.physW * 0.5;
+          const cy = ev.physY + ev.physH * 0.5;
+          // Only record input focus rectangles whose center lies inside the recorded monitor/window!
+          if (
+            cx >= physRect.x &&
+            cx <= physRect.x + physRect.width &&
+            cy >= physRect.y &&
+            cy <= physRect.y + physRect.height
+          ) {
+            const normX = Math.min(1, Math.max(0, (cx - physRect.x) / Math.max(1, physRect.width)));
+            const normY = Math.min(1, Math.max(0, (cy - physRect.y) / Math.max(1, physRect.height)));
+            const normW = Math.min(1, Math.max(0.01, ev.physW / Math.max(1, physRect.width)));
+            const normH = Math.min(1, Math.max(0.01, ev.physH / Math.max(1, physRect.height)));
+            inputFocusEvents.push({
+              timeMs: Math.round(timeMs),
+              normX,
+              normY,
+              normW,
+              normH,
+              controlType: ev.controlType || 'edit',
+            });
+          }
         }
       }
 
@@ -725,6 +835,8 @@ export async function startStudioRecordingSession(
           osCursorBaked,
           mouseEvents,
           keyChords,
+          typingEvents: typingEvents.length ? typingEvents : undefined,
+          inputFocusEvents: inputFocusEvents.length ? inputFocusEvents : undefined,
           waveformPeaks: combinedPeaks.length ? combinedPeaks : [0.08, 0.14, 0.1, 0.06],
           systemWaveformPeaks: systemWaveformPeaks.length ? systemWaveformPeaks : undefined,
           micWaveformPeaks: micWaveformPeaks.length ? micWaveformPeaks : undefined,
@@ -990,6 +1102,21 @@ export async function generateInteractiveDemoRecording(): Promise<CompletedRecor
   });
   stream.getTracks().forEach((t) => t.stop());
 
+  const demoTypingEvents: number[] = [];
+  for (let t = 2450; t <= 3780; t += 42) {
+    demoTypingEvents.push(t);
+  }
+  const demoInputFocusEvents: InputFocusTelemetryEvent[] = [
+    {
+      timeMs: 2300,
+      normX: (340 + 360) / width,
+      normY: (228 + 30) / height,
+      normW: 720 / width,
+      normH: 60 / height,
+      controlType: 'edit',
+    },
+  ];
+
   const demoAudio = synthesizeDemoAudioWavBlob(durationMs, clickTimesMs);
 
   return {
@@ -1006,6 +1133,8 @@ export async function generateInteractiveDemoRecording(): Promise<CompletedRecor
       osCursorBaked: false,
       mouseEvents,
       keyChords,
+      typingEvents: demoTypingEvents,
+      inputFocusEvents: demoInputFocusEvents,
       waveformPeaks: demoAudio.peaks,
       systemWaveformPeaks: demoAudio.peaks,
       hasSystemAudio: true,

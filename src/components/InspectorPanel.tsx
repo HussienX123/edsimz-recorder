@@ -1084,8 +1084,15 @@ export const InspectorPanel: React.FC = () => {
 
             {selectedZoom && (
               <div className="p-3.5 rounded-xl bg-[#222226] border border-[#0A84FF]/50 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#F5F5F7]">Selected Zoom</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-[#F5F5F7]">Selected Zoom</span>
+                    {selectedZoom.focusReason === 'input' && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#0A84FF]/20 border border-[#0A84FF]/40 text-[10px] font-medium text-[#7CC0FF]">
+                        Input Field
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => studioActions.deleteZoomSegment(selectedZoom.id)}

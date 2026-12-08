@@ -130,12 +130,21 @@ export function buildCameraViewTrack(
       // Predictive lookahead so pan anticipates cursor movement smoothly
       const lookaheadMs = Math.min(durationMs, t + panDecayMs * 0.9);
       const cursorAhead = cursorTrack.sampleAt(lookaheadMs);
+      const elapsedInSegMs = t - activeSeg.startMs;
+      const hasExplicitTarget =
+        Number.isFinite(activeSeg.targetX) && Number.isFinite(activeSeg.targetY);
 
       if (lastSegId !== activeSeg.id) {
-        // Fresh zoom-in: center directly onto the cursor so initial zoom aims true!
-        cageGoalX = clampViewportCenter(cursorAhead.x, targetScale);
-        cageGoalY = clampViewportCenter(cursorAhead.y, targetScale);
+        // Aim initial pre-roll directly at the destination click target (not the mid-flight cursor!)
+        const aimX = hasExplicitTarget ? activeSeg.targetX : cursorAhead.x;
+        const aimY = hasExplicitTarget ? activeSeg.targetY : cursorAhead.y;
+        cageGoalX = clampViewportCenter(aimX, targetScale);
+        cageGoalY = clampViewportCenter(aimY, targetScale);
         lastSegId = activeSeg.id;
+      } else if (hasExplicitTarget && elapsedInSegMs < 520) {
+        // Hold aim steady on the click destination through the -500 ms pre-roll arrival window
+        cageGoalX = clampViewportCenter(activeSeg.targetX, targetScale);
+        cageGoalY = clampViewportCenter(activeSeg.targetY, targetScale);
       } else {
         // Inside active zoom: apply 45% deadzone cage so tiny cursor movements don't shake the camera!
         const nextGoalX = updateDeadzoneCageGoal(cageGoalX, cursorAhead.x, cageSpan);

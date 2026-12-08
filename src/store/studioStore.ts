@@ -202,10 +202,12 @@ export const studioActions = {
     const micAudioUrl =
       result.micBlob && result.micBlob.size > 0 ? URL.createObjectURL(result.micBlob) : null;
 
+    const isImportedStaticVideo =
+      result.telemetry.osCursorBaked && result.telemetry.mouseEvents.length <= 1;
     const baseSettings: StudioStyleSettings = {
       ...structuredClone(DEFAULT_STUDIO_SETTINGS),
-      osCursorBakedInVideo: result.telemetry.osCursorBaked,
-      showCustomCursor: !result.telemetry.osCursorBaked,
+      osCursorBakedInVideo: isImportedStaticVideo,
+      showCustomCursor: !isImportedStaticVideo,
       webcam: {
         ...DEFAULT_STUDIO_SETTINGS.webcam,
         enabled: Boolean(webcamVideoUrl),
@@ -216,7 +218,9 @@ export const studioActions = {
       result.telemetry.mouseEvents,
       result.telemetry.keyChords,
       result.telemetry.durationMs,
-      baseSettings.defaultZoomDepth
+      baseSettings.defaultZoomDepth,
+      result.telemetry.typingEvents ?? [],
+      result.telemetry.inputFocusEvents ?? []
     );
     const clips = createDefaultTrimClips(result.telemetry.durationMs);
 
@@ -952,7 +956,9 @@ export const studioActions = {
       state.telemetry.mouseEvents,
       state.telemetry.keyChords,
       state.telemetry.durationMs,
-      depth
+      depth,
+      state.telemetry.typingEvents ?? [],
+      state.telemetry.inputFocusEvents ?? []
     );
     const history = pushUndoHistory(state);
     state = {

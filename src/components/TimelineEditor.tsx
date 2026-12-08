@@ -773,7 +773,12 @@ export const TimelineEditor: React.FC = () => {
                         className="absolute left-0 top-0 bottom-0 w-2 hover:bg-white/30 cursor-ew-resize"
                       />
                       <span className="font-mono-code text-[10px] font-semibold truncate pointer-events-none">
-                        {zoom.scale.toFixed(2)}× {zoom.mode === 'manual' ? 'Pinned' : 'Follow'}
+                        {zoom.scale.toFixed(2)}×{' '}
+                        {zoom.focusReason === 'input' && zoom.mode === 'manual'
+                          ? 'Input'
+                          : zoom.mode === 'manual'
+                            ? 'Pinned'
+                            : 'Follow'}
                       </span>
                       <div
                         onPointerDown={(e) =>
