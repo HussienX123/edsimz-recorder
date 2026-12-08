@@ -17,6 +17,11 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import {
+  DEFAULT_SHORTCUTS,
+  GLOBAL_SHORTCUT_IDS,
+  type ShortcutActionId,
+} from '../src/shared/shortcuts';
 import type {
   CaptureSourceInfo,
   CursorShape,
@@ -752,11 +757,12 @@ $bmp.Dispose()
 
 /**
  * Captures full physical-resolution cursor-free PNG freeze-frames for ALL connected monitors
- * simultaneously in ONE single PowerShell call so dual/multi-monitor region snipping opens
- * across every screen at once!
+ * PLUS a stitched panoramic full-desktop PNG in ONE single PowerShell call so dual/multi-monitor
+ * Snipping Tool overlays open across every screen at once and support cross-monitor region drags
+ * as well as 1-click Full Screen (All Screens) capture!
  */
-async function captureAllMonitorsFreezeFrames(): Promise<
-  Array<{
+async function captureAllMonitorsFreezeFrames(): Promise<{
+  monitors: Array<{
     isPrimary: boolean;
     physX: number;
     physY: number;
@@ -764,9 +770,16 @@ async function captureAllMonitorsFreezeFrames(): Promise<
     physH: number;
     scaleFactor: number;
     pngPath: string;
-  }>
-> {
-  if (process.platform !== 'win32') return [];
+  }>;
+  panoramic: {
+    physX: number;
+    physY: number;
+    physW: number;
+    physH: number;
+    pngPath: string;
+  } | null;
+}> {
+  if (process.platform !== 'win32') return { monitors: [], panoramic: null };
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'edsimz-snip-'));
   const escapedDir = tempDir.replace(/'/g, "''");
 
@@ -831,6 +844,8 @@ public class EdSimzSnipAll {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $screens = [System.Windows.Forms.Screen]::AllScreens | Sort-Object @{Expression={ -not $_.Primary }}, @{Expression={ $_.Bounds.Left }}, @{Expression={ $_.Bounds.Top }}
+$minX = 999999; $minY = 999999; $maxX = -999999; $maxY = -999999
+$bitmaps = @()
 $idx = 0
 foreach ($s in $screens) {
   $dm = New-Object EdSimzSnipDevMode
@@ -846,6 +861,11 @@ foreach ($s in $screens) {
     $bw = $s.Bounds.Width
     $bh = $s.Bounds.Height
   }
+  if ($bx -lt $minX) { $minX = $bx }
+  if ($by -lt $minY) { $minY = $by }
+  if (($bx + $bw) -gt $maxX) { $maxX = $bx + $bw }
+  if (($by + $bh) -gt $maxY) { $maxY = $by + $bh }
+
   $pt = New-Object EdSimzSnipAll+POINT
   $pt.X = $bx + [int]($bw / 2)
   $pt.Y = $by + [int]($bh / 2)
@@ -860,14 +880,37 @@ foreach ($s in $screens) {
   $g.CopyFromScreen($bx, $by, 0, 0, (New-Object System.Drawing.Size($bw, $bh)), [System.Drawing.CopyPixelOperation]::SourceCopy)
   $g.Dispose()
   $bmp.Save($outFile, [System.Drawing.Imaging.ImageFormat]::Png)
-  $bmp.Dispose()
   $prim = if ($s.Primary) { "1" } else { "0" }
-  [Console]::Out.WriteLine("$idx|$prim|$bx|$by|$bw|$bh|$sf|$outFile")
+  [Console]::Out.WriteLine("MON|$idx|$prim|$bx|$by|$bw|$bh|$sf|$outFile")
+  $bitmaps += [PSCustomObject]@{ Bmp = $bmp; X = $bx; Y = $by; W = $bw; H = $bh }
   $idx++
+}
+
+if ($bitmaps.Count -gt 0 -and $maxX -gt $minX -and $maxY -gt $minY) {
+  $vw = $maxX - $minX
+  $vh = $maxY - $minY
+  $allFile = Join-Path '${escapedDir}' "all_screens.png"
+  if ($bitmaps.Count -eq 1) {
+    Copy-Item -Path (Join-Path '${escapedDir}' "mon_0.png") -Destination $allFile -Force
+  } else {
+    $allBmp = New-Object System.Drawing.Bitmap($vw, $vh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $ga = [System.Drawing.Graphics]::FromImage($allBmp)
+    $ga.Clear([System.Drawing.Color]::FromArgb(255, 12, 12, 14))
+    foreach ($item in $bitmaps) {
+      $ga.DrawImage($item.Bmp, ($item.X - $minX), ($item.Y - $minY), $item.W, $item.H)
+    }
+    $ga.Dispose()
+    $allBmp.Save($allFile, [System.Drawing.Imaging.ImageFormat]::Png)
+    $allBmp.Dispose()
+  }
+  [Console]::Out.WriteLine("ALL|$minX|$minY|$vw|$vh|$allFile")
+}
+foreach ($item in $bitmaps) {
+  $item.Bmp.Dispose()
 }
 `;
 
-  const items: Array<{
+  const monitors: Array<{
     isPrimary: boolean;
     physX: number;
     physY: number;
@@ -876,26 +919,47 @@ foreach ($s in $screens) {
     scaleFactor: number;
     pngPath: string;
   }> = [];
+  let panoramic: {
+    physX: number;
+    physY: number;
+    physW: number;
+    physH: number;
+    pngPath: string;
+  } | null = null;
 
   await new Promise<void>((resolve) => {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps],
-      { windowsHide: true, timeout: 6500 },
+      { windowsHide: true, timeout: 7500 },
       (err, stdout) => {
         if (!err && stdout) {
           for (const raw of stdout.split(/\r?\n/)) {
-            const p = raw.trim().split('|');
-            if (p.length === 8 && fs.existsSync(p[7])) {
-              items.push({
-                isPrimary: p[1] === '1',
-                physX: Number(p[2]),
-                physY: Number(p[3]),
-                physW: Number(p[4]),
-                physH: Number(p[5]),
-                scaleFactor: Number(p[6]) || 1,
-                pngPath: p[7],
-              });
+            const line = raw.trim();
+            if (line.startsWith('MON|')) {
+              const p = line.split('|');
+              if (p.length === 9 && fs.existsSync(p[8])) {
+                monitors.push({
+                  isPrimary: p[2] === '1',
+                  physX: Number(p[3]),
+                  physY: Number(p[4]),
+                  physW: Number(p[5]),
+                  physH: Number(p[6]),
+                  scaleFactor: Number(p[7]) || 1,
+                  pngPath: p[8],
+                });
+              }
+            } else if (line.startsWith('ALL|')) {
+              const p = line.split('|');
+              if (p.length === 6 && fs.existsSync(p[5])) {
+                panoramic = {
+                  physX: Number(p[1]),
+                  physY: Number(p[2]),
+                  physW: Number(p[3]),
+                  physH: Number(p[4]),
+                  pngPath: p[5],
+                };
+              }
             }
           }
         }
@@ -904,10 +968,10 @@ foreach ($s in $screens) {
     );
   });
 
-  if (items.length === 0) {
+  if (monitors.length === 0) {
     await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
-  return items;
+  return { monitors, panoramic };
 }
 
 /* ==================== WINDOWS & ROUTES ==================== */
@@ -1529,15 +1593,6 @@ function startTelemetryCapture(): {
     });
   });
 
-  try {
-    globalShortcut.register('Alt+Shift+S', () => {
-      mainWindow?.webContents.send('recorder:command', 'stop');
-    });
-    globalShortcut.register('Alt+Shift+P', () => {
-      mainWindow?.webContents.send('recorder:command', 'toggle-pause');
-    });
-  } catch {}
-
   return {
     engine: hasUiohook
       ? 'uiohook+win32'
@@ -1559,10 +1614,6 @@ function stopTelemetryCapture(): void {
     powerSaveBlocker.stop(powerSaveId);
     powerSaveId = null;
   }
-  try {
-    globalShortcut.unregister('Alt+Shift+S');
-    globalShortcut.unregister('Alt+Shift+P');
-  } catch {}
 }
 
 function parseWindowHwnd(sourceId: string): number | null {
@@ -1767,11 +1818,83 @@ interface SnipMonitorFrame {
   dataUrl: string;
   scaleFactor: number;
   displayLabel: string;
+  totalDisplays: number;
+  physX: number;
+  physY: number;
   physicalWidth: number;
   physicalHeight: number;
+  virtualBounds: { x: number; y: number; width: number; height: number };
 }
 
 const pendingSnipFramesByIdx = new Map<number, SnipMonitorFrame>();
+let pendingPanoramicFrame: {
+  dataUrl: string;
+  physX: number;
+  physY: number;
+  physW: number;
+  physH: number;
+} | null = null;
+
+/* ==================== PERSISTENT CUSTOMIZABLE GLOBAL SHORTCUTS ==================== */
+
+let configuredGlobalShortcuts: Record<ShortcutActionId, string> = { ...DEFAULT_SHORTCUTS };
+let shortcutsSuspended = false;
+
+function getShortcutsConfigFilePath(): string {
+  return path.join(app.getPath('userData'), 'shortcuts.json');
+}
+
+function loadPersistedGlobalShortcuts(): void {
+  try {
+    const file = getShortcutsConfigFilePath();
+    if (!fs.existsSync(file)) return;
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<
+      Record<ShortcutActionId, string>
+    >;
+    for (const id of GLOBAL_SHORTCUT_IDS) {
+      if (typeof parsed[id] === 'string') {
+        configuredGlobalShortcuts[id] = parsed[id]!;
+      }
+    }
+  } catch {}
+}
+
+function savePersistedGlobalShortcuts(): void {
+  try {
+    fs.writeFileSync(
+      getShortcutsConfigFilePath(),
+      JSON.stringify(configuredGlobalShortcuts, null, 2),
+      'utf8'
+    );
+  } catch {}
+}
+
+function applyConfiguredGlobalShortcuts(): ShortcutActionId[] {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {}
+
+  if (shortcutsSuspended) return [];
+
+  const failed: ShortcutActionId[] = [];
+  for (const actionId of GLOBAL_SHORTCUT_IDS) {
+    const rawAccel = (configuredGlobalShortcuts[actionId] || '').trim();
+    if (!rawAccel) continue;
+    const electronAccel = rawAccel.replace(/\bCtrl\b/gi, 'CommandOrControl');
+    try {
+      const ok = globalShortcut.register(electronAccel, () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.send('shortcuts:triggered', actionId);
+      });
+      if (!ok) {
+        failed.push(actionId);
+      }
+    } catch {
+      failed.push(actionId);
+    }
+  }
+  return failed;
+}
 let pendingSnipResolver:
   | ((res: {
       ok: boolean;
@@ -2694,19 +2817,85 @@ function registerIpcHandlers(): void {
     }
   );
 
+  /* ---- Customizable Global Shortcuts ---- */
+  ipcMain.handle(
+    'shortcuts:updateGlobal',
+    (_event, bindings: Partial<Record<ShortcutActionId, string>>) => {
+      for (const id of GLOBAL_SHORTCUT_IDS) {
+        if (typeof bindings[id] === 'string') {
+          configuredGlobalShortcuts[id] = bindings[id]!;
+        }
+      }
+      savePersistedGlobalShortcuts();
+      const failed = applyConfiguredGlobalShortcuts();
+      return { ok: failed.length === 0, failed };
+    }
+  );
+
+  ipcMain.handle('shortcuts:setSuspended', (_event, suspended: boolean) => {
+    shortcutsSuspended = Boolean(suspended);
+    applyConfiguredGlobalShortcuts();
+    return { ok: true };
+  });
+
+  ipcMain.handle('screenshot:captureFullAllScreens', async () => {
+    const wasVisible = Boolean(mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized());
+    if (wasVisible && mainWindow) {
+      mainWindow.hide();
+      await new Promise((r) => setTimeout(r, 175));
+    }
+
+    try {
+      const freezeBundle = await captureAllMonitorsFreezeFrames();
+      let tempDirToClean: string | null = null;
+      if (freezeBundle.monitors[0]) {
+        tempDirToClean = path.dirname(freezeBundle.monitors[0].pngPath);
+      }
+
+      if (freezeBundle.panoramic && fs.existsSync(freezeBundle.panoramic.pngPath)) {
+        const pngBuf = await fs.promises.readFile(freezeBundle.panoramic.pngPath);
+        if (tempDirToClean) {
+          await fs.promises.rm(tempDirToClean, { recursive: true, force: true }).catch(() => {});
+        }
+        return {
+          ok: true,
+          dataUrl: `data:image/png;base64,${pngBuf.toString('base64')}`,
+          width: freezeBundle.panoramic.physW,
+          height: freezeBundle.panoramic.physH,
+          sourceName:
+            freezeBundle.monitors.length > 1
+              ? `Full All Screens (${freezeBundle.panoramic.physW}×${freezeBundle.panoramic.physH})`
+              : `Full Screen (${freezeBundle.panoramic.physW}×${freezeBundle.panoramic.physH})`,
+        };
+      }
+
+      if (tempDirToClean) {
+        await fs.promises.rm(tempDirToClean, { recursive: true, force: true }).catch(() => {});
+      }
+      return { ok: false, error: 'Full screen capture failed' };
+    } finally {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    }
+  });
+
   ipcMain.handle('screenshot:captureRegion', async () => {
     if (snipWindows.length > 0) {
       snipWindows[0]?.focus();
       return { ok: false, canceled: true };
     }
 
-    const wasVisible = Boolean(mainWindow && mainWindow.isVisible());
+    const wasVisible = Boolean(mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized());
     if (wasVisible && mainWindow) {
       mainWindow.hide();
       await new Promise((r) => setTimeout(r, 175));
     }
 
-    const capturedMonitors = await captureAllMonitorsFreezeFrames();
+    const freezeBundle = await captureAllMonitorsFreezeFrames();
+    const capturedMonitors = freezeBundle.monitors;
     if (capturedMonitors.length === 0) {
       if (wasVisible && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.show();
@@ -2716,7 +2905,43 @@ function registerIpcHandlers(): void {
     }
 
     pendingSnipFramesByIdx.clear();
+    pendingPanoramicFrame = null;
     let tempDirToClean: string | null = null;
+
+    let vMinX = Number.POSITIVE_INFINITY;
+    let vMinY = Number.POSITIVE_INFINITY;
+    let vMaxX = Number.NEGATIVE_INFINITY;
+    let vMaxY = Number.NEGATIVE_INFINITY;
+    for (const m of capturedMonitors) {
+      if (m.physX < vMinX) vMinX = m.physX;
+      if (m.physY < vMinY) vMinY = m.physY;
+      if (m.physX + m.physW > vMaxX) vMaxX = m.physX + m.physW;
+      if (m.physY + m.physH > vMaxY) vMaxY = m.physY + m.physH;
+    }
+    const virtualBounds = freezeBundle.panoramic
+      ? {
+          x: freezeBundle.panoramic.physX,
+          y: freezeBundle.panoramic.physY,
+          width: freezeBundle.panoramic.physW,
+          height: freezeBundle.panoramic.physH,
+        }
+      : {
+          x: vMinX,
+          y: vMinY,
+          width: Math.max(64, vMaxX - vMinX),
+          height: Math.max(64, vMaxY - vMinY),
+        };
+
+    if (freezeBundle.panoramic && fs.existsSync(freezeBundle.panoramic.pngPath)) {
+      const panoBuf = await fs.promises.readFile(freezeBundle.panoramic.pngPath);
+      pendingPanoramicFrame = {
+        dataUrl: `data:image/png;base64,${panoBuf.toString('base64')}`,
+        physX: freezeBundle.panoramic.physX,
+        physY: freezeBundle.panoramic.physY,
+        physW: freezeBundle.panoramic.physW,
+        physH: freezeBundle.panoramic.physH,
+      };
+    }
 
     const overlayTargets: Array<{ idx: number; dipBounds: Electron.Rectangle }> = [];
     for (let i = 0; i < capturedMonitors.length; i++) {
@@ -2735,8 +2960,12 @@ function registerIpcHandlers(): void {
         dataUrl,
         scaleFactor: m.scaleFactor || matchedDisp.scaleFactor || 1,
         displayLabel: `${m.isPrimary ? `Display ${i + 1} (Primary)` : `Display ${i + 1}`} • ${m.physW}×${m.physH}`,
+        totalDisplays: capturedMonitors.length,
+        physX: m.physX,
+        physY: m.physY,
         physicalWidth: m.physW,
         physicalHeight: m.physH,
+        virtualBounds,
       });
 
       overlayTargets.push({
@@ -2752,6 +2981,7 @@ function registerIpcHandlers(): void {
     return new Promise((resolve) => {
       pendingSnipResolver = (result) => {
         pendingSnipFramesByIdx.clear();
+        pendingPanoramicFrame = null;
         closeAllSnipWindows();
         if (mainWindow && !mainWindow.isDestroyed()) {
           if (mainWindow.isMinimized()) mainWindow.restore();
@@ -2762,7 +2992,7 @@ function registerIpcHandlers(): void {
       };
 
       // Spawn a synchronized borderless freeze-frame snip overlay on EVERY connected display!
-      // IMPORTANT: Keep `fullscreen: false` + `enableLargerThanScreen: true` + explicit `setBounds`
+      // Keep `fullscreen: false` + `enableLargerThanScreen: true` + explicit `setBounds`
       // so Windows never snaps secondary-monitor windows back onto the primary monitor!
       for (const target of overlayTargets) {
         const b = target.dipBounds;
@@ -2824,11 +3054,23 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.on(
+    'screenshot:syncSnipSelection',
+    (_event, sel: { active: boolean; x1: number; y1: number; x2: number; y2: number }) => {
+      for (const w of snipWindows) {
+        if (w && !w.isDestroyed()) {
+          w.webContents.send('screenshot:snipSelectionState', sel);
+        }
+      }
+    }
+  );
+
+  ipcMain.on(
     'screenshot:completeRegionSnip',
     (
       _event,
       rect: {
         canceled: boolean;
+        mode?: 'region' | 'full-all' | 'full-display';
         displayIdx?: number;
         x?: number;
         y?: number;
@@ -2836,11 +3078,45 @@ function registerIpcHandlers(): void {
         height?: number;
         viewportWidth?: number;
         viewportHeight?: number;
+        globalPhysRect?: { x: number; y: number; width: number; height: number };
       }
     ) => {
       const resolver = pendingSnipResolver;
       pendingSnipResolver = null;
       if (!resolver) return;
+
+      if (rect.canceled) {
+        resolver({ ok: false, canceled: true });
+        return;
+      }
+
+      // 1. 1-click Full Screen (All Screens) from the Snipping Tool floating menu
+      if (rect.mode === 'full-all') {
+        if (pendingPanoramicFrame) {
+          resolver({
+            ok: true,
+            dataUrl: pendingPanoramicFrame.dataUrl,
+            width: pendingPanoramicFrame.physW,
+            height: pendingPanoramicFrame.physH,
+            sourceName:
+              pendingSnipFramesByIdx.size > 1
+                ? `Full All Screens (${pendingPanoramicFrame.physW}×${pendingPanoramicFrame.physH})`
+                : `Full Screen (${pendingPanoramicFrame.physW}×${pendingPanoramicFrame.physH})`,
+          });
+          return;
+        }
+        const first = pendingSnipFramesByIdx.get(0);
+        if (first) {
+          resolver({
+            ok: true,
+            dataUrl: first.dataUrl,
+            width: first.physicalWidth,
+            height: first.physicalHeight,
+            sourceName: `Full Screen (${first.physicalWidth}×${first.physicalHeight})`,
+          });
+          return;
+        }
+      }
 
       const idx =
         typeof rect.displayIdx === 'number' && Number.isFinite(rect.displayIdx)
@@ -2848,7 +3124,45 @@ function registerIpcHandlers(): void {
           : 0;
       const freeze = pendingSnipFramesByIdx.get(idx) || pendingSnipFramesByIdx.get(0);
 
-      if (rect.canceled || !freeze || !rect.width || !rect.height) {
+      // 2. 1-click Full Display capture for a specific screen
+      if (rect.mode === 'full-display' && freeze) {
+        resolver({
+          ok: true,
+          dataUrl: freeze.dataUrl,
+          width: freeze.physicalWidth,
+          height: freeze.physicalHeight,
+          sourceName: `Display ${idx + 1} (${freeze.physicalWidth}×${freeze.physicalHeight})`,
+        });
+        return;
+      }
+
+      // 3. Cross-screen / multi-monitor global physical region selection cropped from panoramic frame
+      if (rect.globalPhysRect && pendingPanoramicFrame) {
+        const gr = rect.globalPhysRect;
+        if (gr.width >= 8 && gr.height >= 8) {
+          try {
+            const panoImg = nativeImage.createFromDataURL(pendingPanoramicFrame.dataUrl);
+            const sz = panoImg.getSize();
+            const relX = gr.x - pendingPanoramicFrame.physX;
+            const relY = gr.y - pendingPanoramicFrame.physY;
+            const cx = Math.max(0, Math.min(sz.width - 4, Math.round(relX)));
+            const cy = Math.max(0, Math.min(sz.height - 4, Math.round(relY)));
+            const cw = Math.max(4, Math.min(sz.width - cx, Math.round(gr.width)));
+            const ch = Math.max(4, Math.min(sz.height - cy, Math.round(gr.height)));
+            const cropped = panoImg.crop({ x: cx, y: cy, width: cw, height: ch });
+            resolver({
+              ok: true,
+              dataUrl: cropped.toDataURL(),
+              width: cw,
+              height: ch,
+              sourceName: `Snip (${cw}×${ch})`,
+            });
+            return;
+          } catch {}
+        }
+      }
+
+      if (!freeze || !rect.width || !rect.height) {
         resolver({ ok: false, canceled: true });
         return;
       }
@@ -2857,7 +3171,6 @@ function registerIpcHandlers(): void {
         const img = nativeImage.createFromDataURL(freeze.dataUrl);
         const sz = img.getSize();
 
-        // Map directly from overlay CSS viewport to physical freeze-frame dimensions (immune to DPI mismatch!)
         const scaleX =
           rect.viewportWidth && rect.viewportWidth > 0
             ? sz.width / rect.viewportWidth
@@ -2878,7 +3191,7 @@ function registerIpcHandlers(): void {
           dataUrl: cropped.toDataURL(),
           width: cw,
           height: ch,
-          sourceName: `Region (${cw}×${ch})`,
+          sourceName: `Snip (${cw}×${ch})`,
         });
       } catch {
         resolver({ ok: false, canceled: true });
@@ -3020,14 +3333,10 @@ app.whenReady().then(() => {
     { useSystemPicker: false }
   );
 
+  loadPersistedGlobalShortcuts();
   registerIpcHandlers();
   createMainWindow();
-
-  try {
-    globalShortcut.register('Alt+Shift+C', () => {
-      mainWindow?.webContents.send('screenshot:quickSnipShortcut');
-    });
-  } catch {}
+  applyConfiguredGlobalShortcuts();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

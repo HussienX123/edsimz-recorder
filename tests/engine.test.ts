@@ -19,6 +19,12 @@ import {
   splitClipAtOutputTime,
 } from '../src/engine/timelineMath';
 import type { MouseTelemetryEvent } from '../src/shared/types';
+import {
+  DEFAULT_SHORTCUTS,
+  isValidGlobalAccelerator,
+  keyboardEventToAccelerator,
+  matchesShortcutEvent,
+} from '../src/shared/shortcuts';
 import { studioActions } from '../src/store/studioStore';
 
 describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine', () => {
@@ -297,5 +303,54 @@ describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine'
     const arrivalView = approachCam.viewAt(1600);
     expect(arrivalView.centerX).toBeGreaterThan(0.65);
     expect(arrivalView.centerY).toBeGreaterThan(0.62);
+  });
+
+  it('parses, validates, matches, and customizes global (F9 OBS-style) & studio keyboard shortcuts with conflict resolution', async () => {
+    expect(DEFAULT_SHORTCUTS.toggleRecording).toBe('F9');
+    expect(DEFAULT_SHORTCUTS.pauseResumeRecording).toBe('F10');
+    expect(DEFAULT_SHORTCUTS.takeScreenshotSnip).toBe('Alt+Shift+C');
+    expect(DEFAULT_SHORTCUTS.takeFullScreenshot).toBe('Alt+Shift+F');
+    expect(DEFAULT_SHORTCUTS.saveOrExport).toBe('Ctrl+S');
+
+    // Pure modifier returns null
+    expect(
+      keyboardEventToAccelerator({
+        key: 'Control',
+        code: 'ControlLeft',
+        ctrlKey: true,
+        altKey: false,
+        shiftKey: false,
+        metaKey: false,
+      })
+    ).toBeNull();
+
+    // F9 and Ctrl+Shift+S parse & match cleanly
+    const f9Event = {
+      key: 'F9',
+      code: 'F9',
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+    };
+    expect(keyboardEventToAccelerator(f9Event)).toBe('F9');
+    expect(matchesShortcutEvent(f9Event, 'F9')).toBe(true);
+    expect(isValidGlobalAccelerator('F9').valid).toBe(true);
+    expect(isValidGlobalAccelerator('PrintScreen').valid).toBe(true);
+    expect(isValidGlobalAccelerator('Alt+Shift+S').valid).toBe(true);
+    // Bare single typing letter is rejected for OS-wide global registration
+    expect(isValidGlobalAccelerator('A').valid).toBe(false);
+
+    // Conflict resolution when updating shortcuts in store
+    await studioActions.updateShortcut('takeScreenshotSnip', 'F8');
+    expect(studioActions.getState().shortcuts.takeScreenshotSnip).toBe('F8');
+    // Assigning F8 to takeFullScreenshot automatically clears F8 from takeScreenshotSnip
+    await studioActions.updateShortcut('takeFullScreenshot', 'F8');
+    expect(studioActions.getState().shortcuts.takeFullScreenshot).toBe('F8');
+    expect(studioActions.getState().shortcuts.takeScreenshotSnip).toBe('');
+
+    await studioActions.resetAllShortcuts();
+    expect(studioActions.getState().shortcuts.toggleRecording).toBe('F9');
+    expect(studioActions.getState().shortcuts.takeScreenshotSnip).toBe('Alt+Shift+C');
   });
 });

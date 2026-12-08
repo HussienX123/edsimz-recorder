@@ -52,6 +52,7 @@ export const InspectorPanel: React.FC = () => {
   const selectedZoomId = useStudioStore((s) => s.selectedZoomId);
   const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const pickingManualZoomTarget = useStudioStore((s) => s.pickingManualZoomTarget);
+  const saveOrExportSignal = useStudioStore((s) => s.saveOrExportSignal);
 
   const selectedZoom = zoomSegments.find((z) => z.id === selectedZoomId) || null;
   const selectedText = textOverlays.find((t) => t.id === selectedTextId) || null;
@@ -127,6 +128,20 @@ export const InspectorPanel: React.FC = () => {
       abortExportRef.current = null;
     }
   };
+
+  const exportStartFnRef = useRef<() => void>(() => {});
+  exportStartFnRef.current = () => {
+    setActiveTab('export');
+    handleStartExport();
+  };
+
+  const initialExportSigRef = useRef(saveOrExportSignal);
+  useEffect(() => {
+    if (saveOrExportSignal !== initialExportSigRef.current) {
+      initialExportSigRef.current = saveOrExportSignal;
+      exportStartFnRef.current();
+    }
+  }, [saveOrExportSignal]);
 
   const tabs: Array<{ id: InspectorTab; label: string }> = [
     { id: 'frame', label: 'Frame' },

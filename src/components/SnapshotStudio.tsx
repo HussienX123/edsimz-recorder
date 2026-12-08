@@ -11,7 +11,9 @@ import {
   DownloadSimple,
   EyeSlash,
   FolderOpen,
+  GearSix,
   Image as ImageIcon,
+  Monitor,
   NumberCircleOne,
   Plus,
   Rectangle,
@@ -47,6 +49,9 @@ export const SnapshotStudio: React.FC = () => {
   const settings = useStudioStore((s) => s.snapshotSettings);
   const annotations = useStudioStore((s) => s.snapshotAnnotations);
   const selectedAnnotationId = useStudioStore((s) => s.selectedSnapshotAnnotationId);
+  const shortcuts = useStudioStore((s) => s.shortcuts);
+  const saveOrExportSignal = useStudioStore((s) => s.saveOrExportSignal);
+  const copySnapshotSignal = useStudioStore((s) => s.copySnapshotSignal);
   const selectedTextAnn =
     annotations.find((a) => a.id === selectedAnnotationId && a.kind === 'text') || null;
 
@@ -337,7 +342,7 @@ export const SnapshotStudio: React.FC = () => {
     }
   }, [buildExportBlob]);
 
-  const handleSaveToDisk = async () => {
+  const handleSaveToDisk = useCallback(async () => {
     setStatusError(null);
     try {
       const blob = await buildExportBlob(saveFormat);
@@ -369,7 +374,23 @@ export const SnapshotStudio: React.FC = () => {
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to save snapshot');
     }
-  };
+  }, [buildExportBlob, saveFormat, settings.windowTitle, settings.exportScale]);
+
+  const initialSaveSigRef = useRef(saveOrExportSignal);
+  useEffect(() => {
+    if (saveOrExportSignal !== initialSaveSigRef.current) {
+      initialSaveSigRef.current = saveOrExportSignal;
+      handleSaveToDisk();
+    }
+  }, [saveOrExportSignal, handleSaveToDisk]);
+
+  const initialCopySigRef = useRef(copySnapshotSignal);
+  useEffect(() => {
+    if (copySnapshotSignal !== initialCopySigRef.current) {
+      initialCopySigRef.current = copySnapshotSignal;
+      handleCopyPng();
+    }
+  }, [copySnapshotSignal, handleCopyPng]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -403,35 +424,11 @@ export const SnapshotStudio: React.FC = () => {
       }
     };
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-        e.preventDefault();
-        handleCopyPng();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        studioActions.deleteLastSnapshotAnnotation();
-      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
-        e.preventDefault();
-        studioActions.addSnapshotTextOverlay();
-        setTimeout(() => textEditorRef.current?.focus(), 30);
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        const cur = studioActions.getState();
-        if (cur.selectedSnapshotAnnotationId) {
-          e.preventDefault();
-          studioActions.deleteSnapshotAnnotation(cur.selectedSnapshotAnnotationId);
-        }
-      }
-    };
-
     window.addEventListener('paste', onPaste);
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('paste', onPaste);
-      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [handleCopyPng]);
+  }, []);
 
   const clientToCanvasNorm = (
     clientX: number,
@@ -684,12 +681,22 @@ export const SnapshotStudio: React.FC = () => {
           </div>
         </nav>
 
-        {/* Right Primary Actions: Copy & Save (Flat, zero gradients) */}
+        {/* Right Primary Actions: Shortcuts, Copy & Save (Flat, zero gradients) */}
         <div className="flex items-center justify-end gap-2">
           <button
             type="button"
+            onClick={() => studioActions.setShortcutsModalOpen(true)}
+            title="Customize Keyboard Shortcuts & Hotkeys"
+            className="h-8 px-2.5 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#D4D4D8] hover:text-white flex items-center gap-1.5 cursor-pointer"
+          >
+            <GearSix size={14} />
+            <span>Shortcuts</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleCopyPng}
-            title="Copy high-DPI PNG directly to clipboard (Ctrl+C)"
+            title={`Copy high-DPI PNG directly to clipboard (${shortcuts.copySnapshot || 'Ctrl+C'})`}
             className={`h-8 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
               copiedFlash
                 ? 'bg-[#30D158] border-[#30D158] text-[#082410] font-semibold'
@@ -703,6 +710,7 @@ export const SnapshotStudio: React.FC = () => {
           <button
             type="button"
             onClick={handleSaveToDisk}
+            title={`Save screenshot to disk (${shortcuts.saveOrExport || 'Ctrl+S'})`}
             className="h-8 px-3.5 rounded-lg bg-[#0A84FF] hover:bg-[#1E90FF] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
             <DownloadSimple weight="bold" size={14} />
@@ -747,11 +755,22 @@ export const SnapshotStudio: React.FC = () => {
                 type="button"
                 disabled={capturingBusy}
                 onClick={handleRegionSnip}
-                title="Snip region across any connected display (Alt+Shift+C)"
+                title={`Dim screens to select area or take full screen (${shortcuts.takeScreenshotSnip || 'Alt+Shift+C'})`}
                 className="h-7 px-2.5 rounded-lg bg-[#0A84FF] hover:bg-[#1E90FF] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Crop size={13} />
-                <span>Snip Region</span>
+                <span>Snip Screen</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={capturingBusy}
+                onClick={() => studioActions.triggerFullAllScreensScreenshot()}
+                title={`Instant full screenshot across all screens (${shortcuts.takeFullScreenshot || 'Alt+Shift+F'})`}
+                className="h-7 px-2.5 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#F5F5F7] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Monitor size={13} />
+                <span>Full Screen</span>
               </button>
 
               {sources.length > 0 && (

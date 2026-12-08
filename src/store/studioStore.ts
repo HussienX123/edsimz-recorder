@@ -2,15 +2,27 @@ import { useSyncExternalStore } from 'react';
 import { extractAudioPeaksFromBlob } from '../engine/audioUtils';
 import { generateAutoZoomSegments, scaleForZoomDepth } from '../engine/autoZoom';
 import { CURATED_BACKGROUNDS, DEFAULT_STUDIO_SETTINGS } from '../engine/presets';
-import type { CompletedRecordingResult } from '../engine/recorderSession';
+import {
+  startStudioRecordingSession,
+  type ActiveRecordingController,
+  type CompletedRecordingResult,
+} from '../engine/recorderSession';
 import {
   createDefaultTrimClips,
   getTotalOutputDurationMs,
   mapOutputTimeToSource,
   splitClipAtOutputTime,
 } from '../engine/timelineMath';
+import {
+  DEFAULT_SHORTCUTS,
+  loadStoredShortcuts,
+  saveStoredShortcuts,
+  type ShortcutActionId,
+  type ShortcutMap,
+} from '../shared/shortcuts';
 import type {
   AudioTrackClip,
+  CaptureSourceInfo,
   RecordingTelemetryBundle,
   SnapshotAnnotation,
   SnapshotStudioSettings,
@@ -59,9 +71,35 @@ export function evaluateLookaheadCursor(
   showLineNumbers: true,
 };
 
+export interface CapturePreferencesState {
+  selectedSourceId: string;
+  selectedMicId: string;
+  selectedCamId: string;
+  selectedSysAudioId: string;
+  targetFps: 30 | 60;
+  useCountdown: boolean;
+  minimizeOnStart: boolean;
+}
+
 export interface StudioState {
   view: 'recorder' | 'editor' | 'snapshot';
   projectName: string;
+
+  /* ---- Global Recording Controller & Preferences (works from any view & via F9) ---- */
+  capturePrefs: CapturePreferencesState;
+  cachedSources: CaptureSourceInfo[];
+  activeRecording: ActiveRecordingController | null;
+  recordingPaused: boolean;
+  recordingElapsedMs: number;
+  recordingCountdown: number | null;
+  recordingError: string | null;
+
+  /* ---- Customizable Global & Studio Keyboard Shortcuts ---- */
+  shortcuts: ShortcutMap;
+  shortcutsModalOpen: boolean;
+  failedGlobalShortcuts: ShortcutActionId[];
+  saveOrExportSignal: number;
+  copySnapshotSignal: number;
 
   screenBlob: Blob | null;
   screenVideoUrl: string | null;
@@ -103,6 +141,28 @@ export interface StudioState {
 const initialState: StudioState = {
   view: 'recorder',
   projectName: 'EdSimz Recording',
+
+  capturePrefs: {
+    selectedSourceId: '',
+    selectedMicId: 'none',
+    selectedCamId: 'none',
+    selectedSysAudioId: 'default',
+    targetFps: 60,
+    useCountdown: true,
+    minimizeOnStart: true,
+  },
+  cachedSources: [],
+  activeRecording: null,
+  recordingPaused: false,
+  recordingElapsedMs: 0,
+  recordingCountdown: null,
+  recordingError: null,
+
+  shortcuts: loadStoredShortcuts(),
+  shortcutsModalOpen: false,
+  failedGlobalShortcuts: [],
+  saveOrExportSignal: 0,
+  copySnapshotSignal: 0,
 
   screenBlob: null,
   screenVideoUrl: null,
@@ -173,6 +233,17 @@ function pushUndoHistory(current: StudioState): Pick<StudioState, 'undoStack' | 
   };
 }
 
+let recordingTickTimer: number | null = null;
+let countdownCancelFlag = false;
+let screenshotBusyLock = false;
+
+function clearRecordingTickTimer(): void {
+  if (recordingTickTimer !== null && typeof window !== 'undefined') {
+    window.clearInterval(recordingTickTimer);
+    recordingTickTimer = null;
+  }
+}
+
 export const studioActions = {
   getState: (): StudioState => state,
 
@@ -184,6 +255,291 @@ export const studioActions = {
   setProjectName: (projectName: string): void => {
     state = { ...state, projectName };
     emit();
+  },
+
+  /* ==================== SHORTCUTS & SETTINGS MODAL ACTIONS ==================== */
+
+  setShortcutsModalOpen: (open: boolean): void => {
+    state = { ...state, shortcutsModalOpen: open };
+    emit();
+  },
+
+  syncShortcutsToElectron: async (): Promise<void> => {
+    if (typeof window === 'undefined' || !window.edsimz?.updateGlobalShortcuts) return;
+    try {
+      const res = await window.edsimz.updateGlobalShortcuts(state.shortcuts);
+      state = { ...state, failedGlobalShortcuts: res.failed || [] };
+      emit();
+    } catch {}
+  },
+
+  updateShortcut: async (actionId: ShortcutActionId, accelerator: string): Promise<void> => {
+    const clean = accelerator.trim();
+    const next: ShortcutMap = { ...state.shortcuts };
+    // Clear any conflicting action that already held this exact key combination
+    if (clean) {
+      for (const key of Object.keys(next) as ShortcutActionId[]) {
+        if (key !== actionId && next[key].toUpperCase() === clean.toUpperCase()) {
+          next[key] = '';
+        }
+      }
+    }
+    next[actionId] = clean;
+    saveStoredShortcuts(next);
+    state = { ...state, shortcuts: next };
+    emit();
+    await studioActions.syncShortcutsToElectron();
+  },
+
+  resetAllShortcuts: async (): Promise<void> => {
+    const fresh: ShortcutMap = { ...DEFAULT_SHORTCUTS };
+    saveStoredShortcuts(fresh);
+    state = { ...state, shortcuts: fresh };
+    emit();
+    await studioActions.syncShortcutsToElectron();
+  },
+
+  triggerSaveOrExportShortcut: (): void => {
+    state = { ...state, saveOrExportSignal: state.saveOrExportSignal + 1 };
+    emit();
+  },
+
+  triggerCopySnapshotShortcut: (): void => {
+    state = { ...state, copySnapshotSignal: state.copySnapshotSignal + 1 };
+    emit();
+  },
+
+  /* ==================== GLOBAL RECORDING & SNIPPING-TOOL SCREENSHOT ACTIONS ==================== */
+
+  updateCapturePrefs: (patch: Partial<CapturePreferencesState>): void => {
+    state = {
+      ...state,
+      capturePrefs: { ...state.capturePrefs, ...patch },
+    };
+    emit();
+  },
+
+  setCachedSources: (sources: CaptureSourceInfo[]): void => {
+    let selectedId = state.capturePrefs.selectedSourceId;
+    if (sources.length > 0 && !sources.some((s) => s.id === selectedId)) {
+      selectedId = sources[0].id;
+    }
+    state = {
+      ...state,
+      cachedSources: sources,
+      capturePrefs: { ...state.capturePrefs, selectedSourceId: selectedId },
+    };
+    emit();
+  },
+
+  setRecordingError: (err: string | null): void => {
+    state = { ...state, recordingError: err };
+    emit();
+  },
+
+  startRecordingSession: async (opts?: { viaGlobalHotkey?: boolean }): Promise<void> => {
+    if (state.activeRecording || state.recordingCountdown !== null) return;
+    state = { ...state, recordingError: null, isPlaying: false };
+    emit();
+
+    let sources = state.cachedSources;
+    if (sources.length === 0 && typeof window !== 'undefined') {
+      if (window.edsimz) {
+        try {
+          sources = await window.edsimz.listCaptureSources();
+          studioActions.setCachedSources(sources);
+        } catch {}
+      } else {
+        const w = window.screen.width || 1920;
+        const h = window.screen.height || 1080;
+        sources = [
+          {
+            id: 'browser:display',
+            name: `Display 1 • Primary (${w}×${h})`,
+            kind: 'screen',
+            thumbnailDataUrl: '',
+            bounds: { x: 0, y: 0, width: w, height: h, scaleFactor: window.devicePixelRatio || 1 },
+            physicalBounds: { x: 0, y: 0, width: w, height: h },
+          },
+        ];
+        studioActions.setCachedSources(sources);
+      }
+    }
+
+    const prefs = state.capturePrefs;
+    const chosenSource =
+      sources.find((s) => s.id === prefs.selectedSourceId) || sources[0] || null;
+    if (!chosenSource) {
+      state = { ...state, recordingError: 'Select a display or window to record.' };
+      emit();
+      return;
+    }
+
+    // When triggered from the UI button (not OBS-style F9 instant hotkey), optionally run 3-2-1 countdown
+    const shouldCountdown = prefs.useCountdown && !opts?.viaGlobalHotkey;
+    if (shouldCountdown) {
+      countdownCancelFlag = false;
+      for (const count of [3, 2, 1]) {
+        if (countdownCancelFlag) {
+          state = { ...state, recordingCountdown: null };
+          emit();
+          return;
+        }
+        state = { ...state, recordingCountdown: count };
+        emit();
+        await new Promise((r) => setTimeout(r, 750));
+      }
+      if (countdownCancelFlag) {
+        state = { ...state, recordingCountdown: null };
+        emit();
+        return;
+      }
+      state = { ...state, recordingCountdown: null };
+      emit();
+    }
+
+    try {
+      const controller = await startStudioRecordingSession({
+        source: chosenSource,
+        captureSystemAudio: prefs.selectedSysAudioId !== 'none',
+        systemAudioDeviceId:
+          prefs.selectedSysAudioId === 'none' ? null : prefs.selectedSysAudioId,
+        micDeviceId: prefs.selectedMicId === 'none' ? null : prefs.selectedMicId,
+        webcamDeviceId: prefs.selectedCamId === 'none' ? null : prefs.selectedCamId,
+        targetFps: prefs.targetFps,
+        minimizeOnStart: prefs.minimizeOnStart,
+      });
+
+      clearRecordingTickTimer();
+      state = {
+        ...state,
+        view: 'recorder',
+        activeRecording: controller,
+        recordingPaused: false,
+        recordingElapsedMs: 0,
+      };
+      emit();
+
+      if (typeof window !== 'undefined') {
+        recordingTickTimer = window.setInterval(() => {
+          const ctrl = state.activeRecording;
+          if (!ctrl) {
+            clearRecordingTickTimer();
+            return;
+          }
+          state = {
+            ...state,
+            recordingElapsedMs: ctrl.getElapsedMs(),
+            recordingPaused: ctrl.isPaused(),
+          };
+          emit();
+        }, 100);
+      }
+    } catch (err) {
+      state = {
+        ...state,
+        recordingCountdown: null,
+        recordingError:
+          err instanceof Error
+            ? err.message
+            : 'Could not start screen recording. Check permissions.',
+      };
+      emit();
+    }
+  },
+
+  stopRecordingSession: async (): Promise<void> => {
+    if (state.recordingCountdown !== null) {
+      countdownCancelFlag = true;
+      state = { ...state, recordingCountdown: null };
+      emit();
+      return;
+    }
+    const ctrl = state.activeRecording;
+    if (!ctrl) return;
+    clearRecordingTickTimer();
+    state = {
+      ...state,
+      activeRecording: null,
+      recordingPaused: false,
+    };
+    emit();
+
+    try {
+      const completed = await ctrl.stop();
+      studioActions.loadCompletedRecording(completed);
+    } catch (err) {
+      state = {
+        ...state,
+        recordingError: err instanceof Error ? err.message : String(err),
+      };
+      emit();
+    }
+  },
+
+  togglePauseRecordingSession: (): void => {
+    const ctrl = state.activeRecording;
+    if (!ctrl) return;
+    if (ctrl.isPaused()) {
+      ctrl.resume();
+      state = { ...state, recordingPaused: false };
+    } else {
+      ctrl.pause();
+      state = { ...state, recordingPaused: true };
+    }
+    emit();
+  },
+
+  toggleStartStopRecording: async (opts?: { viaGlobalHotkey?: boolean }): Promise<void> => {
+    if (state.activeRecording || state.recordingCountdown !== null) {
+      await studioActions.stopRecordingSession();
+    } else {
+      await studioActions.startRecordingSession(opts);
+    }
+  },
+
+  triggerSnipScreenshot: async (): Promise<void> => {
+    if (screenshotBusyLock || state.activeRecording) return;
+    if (typeof window === 'undefined' || !window.edsimz) {
+      studioActions.setView('snapshot');
+      return;
+    }
+    screenshotBusyLock = true;
+    try {
+      const res = await window.edsimz.captureInteractiveRegion();
+      if (res?.ok && res.dataUrl) {
+        studioActions.openSnapshotStudioWithImage(
+          res.dataUrl,
+          res.width || 1280,
+          res.height || 720,
+          res.sourceName || 'Screenshot'
+        );
+      }
+    } finally {
+      screenshotBusyLock = false;
+    }
+  },
+
+  triggerFullAllScreensScreenshot: async (): Promise<void> => {
+    if (screenshotBusyLock || state.activeRecording) return;
+    if (typeof window === 'undefined' || !window.edsimz) {
+      studioActions.setView('snapshot');
+      return;
+    }
+    screenshotBusyLock = true;
+    try {
+      const res = await window.edsimz.captureFullAllScreens();
+      if (res?.ok && res.dataUrl) {
+        studioActions.openSnapshotStudioWithImage(
+          res.dataUrl,
+          res.width || 1920,
+          res.height || 1080,
+          res.sourceName || 'Full Screen'
+        );
+      }
+    } finally {
+      screenshotBusyLock = false;
+    }
   },
 
   loadCompletedRecording: (result: CompletedRecordingResult, title?: string): void => {

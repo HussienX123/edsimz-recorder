@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowsOutSimple, Pause, Play, Stop } from '@phosphor-icons/react';
 import { formatTimecode } from '../engine/timelineMath';
+import { formatShortcutBadge, loadStoredShortcuts } from '../shared/shortcuts';
 
 export const FloatingHud: React.FC = () => {
+  const [shortcuts] = useState(() => loadStoredShortcuts());
   const [hudState, setHudState] = useState({
     isRecording: true,
     isPaused: false,
@@ -44,7 +46,11 @@ export const FloatingHud: React.FC = () => {
           <button
             type="button"
             aria-label={hudState.isPaused ? 'Resume recording' : 'Pause recording'}
-            title={hudState.isPaused ? 'Resume (Alt+Shift+P)' : 'Pause (Alt+Shift+P)'}
+            title={
+              hudState.isPaused
+                ? `Resume (${formatShortcutBadge(shortcuts.pauseResumeRecording)})`
+                : `Pause (${formatShortcutBadge(shortcuts.pauseResumeRecording)})`
+            }
             onClick={() => window.edsimz?.sendHudAction('toggle-pause')}
             className="w-8 h-8 rounded-full bg-[#2C2C31] hover:bg-[#38383F] text-[#F5F5F7] flex items-center justify-center cursor-pointer"
           >
@@ -53,7 +59,7 @@ export const FloatingHud: React.FC = () => {
 
           <button
             type="button"
-            title="Stop & Open Editor (Alt+Shift+S)"
+            title={`Stop & Open Editor (${formatShortcutBadge(shortcuts.toggleRecording)})`}
             onClick={() => window.edsimz?.sendHudAction('stop')}
             className="h-8 px-3 rounded-full bg-[#FF453A] hover:bg-[#FF564C] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >

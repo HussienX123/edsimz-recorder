@@ -3,8 +3,8 @@ import {
   AppWindow,
   ArrowsClockwise,
   Camera,
-  Crop,
   Desktop,
+  GearSix,
   Microphone,
   Pause,
   Play,
@@ -13,12 +13,9 @@ import {
   UploadSimple,
   VideoCamera,
 } from '@phosphor-icons/react';
-import {
-  generateInteractiveDemoRecording,
-  startStudioRecordingSession,
-  type ActiveRecordingController,
-} from '../engine/recorderSession';
+import { generateInteractiveDemoRecording } from '../engine/recorderSession';
 import { formatTimecode } from '../engine/timelineMath';
+import { formatShortcutBadge } from '../shared/shortcuts';
 import type { CaptureSourceInfo, SystemAudioSourceInfo } from '../shared/types';
 import { studioActions, useStudioStore } from '../store/studioStore';
 import {
@@ -29,42 +26,41 @@ import {
 
 export const RecorderSetup: React.FC = () => {
   const hasExistingProject = useStudioStore((s) => Boolean(s.telemetry && s.screenVideoUrl));
+  const sources = useStudioStore((s) => s.cachedSources);
+  const prefs = useStudioStore((s) => s.capturePrefs);
+  const activeController = useStudioStore((s) => s.activeRecording);
+  const isPaused = useStudioStore((s) => s.recordingPaused);
+  const elapsedMs = useStudioStore((s) => s.recordingElapsedMs);
+  const countdownNumber = useStudioStore((s) => s.recordingCountdown);
+  const errorMsg = useStudioStore((s) => s.recordingError);
+  const shortcuts = useStudioStore((s) => s.shortcuts);
 
-  const [sources, setSources] = useState<CaptureSourceInfo[]>([]);
-  const [selectedSourceId, setSelectedSourceId] = useState<string>('');
+  const {
+    selectedSourceId,
+    selectedMicId,
+    selectedCamId,
+    selectedSysAudioId,
+    targetFps,
+    useCountdown,
+    minimizeOnStart,
+  } = prefs;
+
   const [sourceFilter, setSourceFilter] = useState<'all' | 'screen' | 'window'>('all');
   const [loadingSources, setLoadingSources] = useState(false);
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [systemAudioSources, setSystemAudioSources] = useState<SystemAudioSourceInfo[]>([]);
-  const [selectedMicId, setSelectedMicId] = useState<string>('none');
-  const [selectedCamId, setSelectedCamId] = useState<string>('none');
-  const [selectedSysAudioId, setSelectedSysAudioId] = useState<string>('default');
-  const [targetFps, setTargetFps] = useState<30 | 60>(60);
-  const [useCountdown, setUseCountdown] = useState(true);
-  const [minimizeOnStart, setMinimizeOnStart] = useState(true);
-
-  const [countdownNumber, setCountdownNumber] = useState<number | null>(null);
-  const [activeController, setActiveController] = useState<ActiveRecordingController | null>(null);
-  const [isPaused, setIsPaused] = useState(false);
-  const [elapsedMs, setElapsedMs] = useState(0);
   const [busyDemo, setBusyDemo] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const camPreviewRef = useRef<HTMLVideoElement | null>(null);
-  const activeCtrlRef = useRef<ActiveRecordingController | null>(null);
-  activeCtrlRef.current = activeController;
 
   const refreshSources = useCallback(async () => {
     setLoadingSources(true);
     try {
       if (window.edsimz) {
         const list = await window.edsimz.listCaptureSources();
-        setSources(list);
-        if (list.length > 0 && !list.some((s) => s.id === selectedSourceId)) {
-          setSelectedSourceId(list[0].id);
-        }
+        studioActions.setCachedSources(list);
       } else {
         const w = window.screen.width || 1920;
         const h = window.screen.height || 1080;
@@ -82,15 +78,14 @@ export const RecorderSetup: React.FC = () => {
           },
           physicalBounds: { x: 0, y: 0, width: w, height: h },
         };
-        setSources([browserFallback]);
-        setSelectedSourceId(browserFallback.id);
+        studioActions.setCachedSources([browserFallback]);
       }
     } catch (err) {
       console.error(err);
     } finally {
       setLoadingSources(false);
     }
-  }, [selectedSourceId]);
+  }, []);
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -160,96 +155,14 @@ export const RecorderSetup: React.FC = () => {
     };
   }, [selectedCamId, activeController, refreshDevices]);
 
-  const handleStopRecording = useCallback(async () => {
-    const ctrl = activeCtrlRef.current;
-    if (!ctrl) return;
-    try {
-      setActiveController(null);
-      setIsPaused(false);
-      const completed = await ctrl.stop();
-      studioActions.loadCompletedRecording(completed);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    }
-  }, []);
-
-  const handleTogglePause = useCallback(() => {
-    const ctrl = activeCtrlRef.current;
-    if (!ctrl) return;
-    if (ctrl.isPaused()) {
-      ctrl.resume();
-      setIsPaused(false);
-    } else {
-      ctrl.pause();
-      setIsPaused(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!window.edsimz) return;
-    return window.edsimz.onRecorderCommand((cmd) => {
-      if (cmd === 'stop') {
-        handleStopRecording();
-      } else if (cmd === 'toggle-pause') {
-        handleTogglePause();
-      }
-    });
-  }, [handleStopRecording, handleTogglePause]);
-
-  useEffect(() => {
-    if (!activeController) return;
-    const id = window.setInterval(() => {
-      setElapsedMs(activeController.getElapsedMs());
-      setIsPaused(activeController.isPaused());
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [activeController]);
-
-  const handleStartClick = async () => {
-    setErrorMsg(null);
-    const chosenSource = sources.find((s) => s.id === selectedSourceId) || sources[0];
-    if (!chosenSource) {
-      setErrorMsg('Select a display or window to record.');
-      return;
-    }
-
-    if (useCountdown) {
-      for (const count of [3, 2, 1]) {
-        setCountdownNumber(count);
-        await new Promise((r) => setTimeout(r, 750));
-      }
-      setCountdownNumber(null);
-    }
-
-    try {
-      const controller = await startStudioRecordingSession({
-        source: chosenSource,
-        captureSystemAudio: selectedSysAudioId !== 'none',
-        systemAudioDeviceId: selectedSysAudioId === 'none' ? null : selectedSysAudioId,
-        micDeviceId: selectedMicId === 'none' ? null : selectedMicId,
-        webcamDeviceId: selectedCamId === 'none' ? null : selectedCamId,
-        targetFps,
-        minimizeOnStart,
-      });
-      setElapsedMs(0);
-      setIsPaused(false);
-      setActiveController(controller);
-    } catch (err) {
-      setCountdownNumber(null);
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Could not start screen recording. Check permissions.'
-      );
-    }
-  };
-
   const handleLoadDemo = async () => {
-    setErrorMsg(null);
+    studioActions.setRecordingError(null);
     setBusyDemo(true);
     try {
       const demo = await generateInteractiveDemoRecording();
       studioActions.loadCompletedRecording(demo, 'Sample Project');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      studioActions.setRecordingError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyDemo(false);
     }
@@ -258,7 +171,7 @@ export const RecorderSetup: React.FC = () => {
   const handleImportVideoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setErrorMsg(null);
+    studioActions.setRecordingError(null);
     try {
       const tempUrl = URL.createObjectURL(file);
       const vid = document.createElement('video');
@@ -308,13 +221,22 @@ export const RecorderSetup: React.FC = () => {
         file.name.replace(/\.[^.]+$/, '')
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to open video file.');
+      studioActions.setRecordingError(
+        err instanceof Error ? err.message : 'Failed to open video file.'
+      );
     }
   };
 
   const filteredSources = sources.filter((s) =>
     sourceFilter === 'all' ? true : s.kind === sourceFilter
   );
+
+  const recHotkeyLabel = shortcuts.toggleRecording
+    ? formatShortcutBadge(shortcuts.toggleRecording)
+    : '';
+  const snipHotkeyLabel = shortcuts.takeScreenshotSnip
+    ? formatShortcutBadge(shortcuts.takeScreenshotSnip)
+    : '';
 
   return (
     <div className="h-full w-full flex flex-col bg-[#111113] text-[#F5F5F7] overflow-hidden relative">
@@ -327,6 +249,13 @@ export const RecorderSetup: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-[#A1A1AA]">Starting capture…</p>
+          <button
+            type="button"
+            onClick={() => studioActions.stopRecordingSession()}
+            className="mt-1 px-3 py-1 rounded-lg bg-[#26262C] hover:bg-[#32323A] border border-[#383842] text-xs text-[#D4D4D8] cursor-pointer"
+          >
+            Cancel
+          </button>
         </div>
       )}
 
@@ -369,29 +298,6 @@ export const RecorderSetup: React.FC = () => {
 
         {/* Right Monochrome Actions */}
         <div className="flex items-center justify-end gap-2">
-          {window.edsimz && (
-            <button
-              type="button"
-              disabled={Boolean(activeController)}
-              onClick={async () => {
-                const res = await window.edsimz?.captureInteractiveRegion();
-                if (res?.ok && res.dataUrl) {
-                  studioActions.openSnapshotStudioWithImage(
-                    res.dataUrl,
-                    res.width || 1280,
-                    res.height || 720,
-                    res.sourceName || 'Screen Region'
-                  );
-                }
-              }}
-              title="Snip region across any connected display (Alt + Shift + C)"
-              className="h-7 px-2.5 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#F5F5F7] flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-            >
-              <Crop size={14} />
-              <span>Snip Region</span>
-            </button>
-          )}
-
           <button
             type="button"
             disabled={busyDemo || Boolean(activeController)}
@@ -411,6 +317,17 @@ export const RecorderSetup: React.FC = () => {
               className="hidden"
             />
           </label>
+
+          <button
+            type="button"
+            disabled={Boolean(activeController)}
+            onClick={() => studioActions.setShortcutsModalOpen(true)}
+            title="Customize Keyboard Shortcuts & Hotkeys"
+            className="h-7 px-2.5 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#D4D4D8] hover:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+          >
+            <GearSix size={14} />
+            <span>Shortcuts</span>
+          </button>
         </div>
       </header>
 
@@ -424,8 +341,8 @@ export const RecorderSetup: React.FC = () => {
                 Choose a Display or Window
               </h1>
               <p className="text-xs text-[#A1A1AA] mt-0.5">
-                Video is recorded without the system cursor so cursor motion, zooms, and audio
-                tracks remain editable.
+                Video is recorded without the system cursor so cursor motion, smart input zooms, and
+                audio tracks remain editable.
               </p>
             </div>
 
@@ -477,7 +394,7 @@ export const RecorderSetup: React.FC = () => {
                   key={src.id}
                   type="button"
                   disabled={Boolean(activeController)}
-                  onClick={() => setSelectedSourceId(src.id)}
+                  onClick={() => studioActions.updateCapturePrefs({ selectedSourceId: src.id })}
                   className={`group text-left rounded-xl p-2.5 border cursor-pointer flex flex-col gap-2 ${
                     selected
                       ? 'bg-[#1D2430] border-[#0A84FF]'
@@ -539,7 +456,7 @@ export const RecorderSetup: React.FC = () => {
               <select
                 disabled={Boolean(activeController)}
                 value={selectedCamId}
-                onChange={(e) => setSelectedCamId(e.target.value)}
+                onChange={(e) => studioActions.updateCapturePrefs({ selectedCamId: e.target.value })}
                 className="h-9 px-2.5 rounded-lg bg-[#222226] border border-[#32323A] text-xs text-[#F5F5F7] outline-none"
               >
                 <option value="none">Off</option>
@@ -573,7 +490,7 @@ export const RecorderSetup: React.FC = () => {
               <select
                 disabled={Boolean(activeController)}
                 value={selectedMicId}
-                onChange={(e) => setSelectedMicId(e.target.value)}
+                onChange={(e) => studioActions.updateCapturePrefs({ selectedMicId: e.target.value })}
                 className="h-9 px-2.5 rounded-lg bg-[#222226] border border-[#32323A] text-xs text-[#F5F5F7] outline-none"
               >
                 <option value="none">Off</option>
@@ -595,7 +512,9 @@ export const RecorderSetup: React.FC = () => {
               <select
                 disabled={Boolean(activeController)}
                 value={selectedSysAudioId}
-                onChange={(e) => setSelectedSysAudioId(e.target.value)}
+                onChange={(e) =>
+                  studioActions.updateCapturePrefs({ selectedSysAudioId: e.target.value })
+                }
                 className="h-9 px-2.5 rounded-lg bg-[#222226] border border-[#32323A] text-xs text-[#F5F5F7] outline-none"
               >
                 <option value="none">Off</option>
@@ -622,7 +541,9 @@ export const RecorderSetup: React.FC = () => {
                   type="checkbox"
                   disabled={Boolean(activeController)}
                   checked={useCountdown}
-                  onChange={(e) => setUseCountdown(e.target.checked)}
+                  onChange={(e) =>
+                    studioActions.updateCapturePrefs({ useCountdown: e.target.checked })
+                  }
                   className="accent-[#0A84FF] w-4 h-4"
                 />
               </label>
@@ -634,7 +555,9 @@ export const RecorderSetup: React.FC = () => {
                     type="checkbox"
                     disabled={Boolean(activeController)}
                     checked={minimizeOnStart}
-                    onChange={(e) => setMinimizeOnStart(e.target.checked)}
+                    onChange={(e) =>
+                      studioActions.updateCapturePrefs({ minimizeOnStart: e.target.checked })
+                    }
                     className="accent-[#0A84FF] w-4 h-4"
                   />
                 </label>
@@ -648,7 +571,7 @@ export const RecorderSetup: React.FC = () => {
                       key={fps}
                       type="button"
                       disabled={Boolean(activeController)}
-                      onClick={() => setTargetFps(fps)}
+                      onClick={() => studioActions.updateCapturePrefs({ targetFps: fps })}
                       className={`px-2.5 py-1 rounded-md text-xs font-mono-code font-medium cursor-pointer ${
                         targetFps === fps
                           ? 'bg-[#323238] text-[#F5F5F7]'
@@ -663,15 +586,20 @@ export const RecorderSetup: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom Flat Recording Trigger */}
+          {/* Bottom Flat Recording & Windows Snipping-Tool Screenshot Trigger */}
           <div className="pt-4 border-t border-[#2E2E34] flex flex-col gap-2.5">
             {!activeController ? (
               <>
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                   <button
                     type="button"
-                    onClick={handleStartClick}
+                    onClick={() => studioActions.startRecordingSession()}
                     disabled={countdownNumber !== null}
+                    title={
+                      recHotkeyLabel
+                        ? `Start or stop recording (${recHotkeyLabel})`
+                        : 'Start screen recording'
+                    }
                     className="h-11 rounded-xl bg-[#FF453A] hover:bg-[#FF564C] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span className="w-2.5 h-2.5 rounded-full bg-white" />
@@ -680,36 +608,29 @@ export const RecorderSetup: React.FC = () => {
 
                   <button
                     type="button"
-                    title="Take Screenshot of Selected Surface"
-                    onClick={async () => {
-                      const chosen =
-                        sources.find((s) => s.id === selectedSourceId) || sources[0];
-                      if (window.edsimz && chosen) {
-                        const res = await window.edsimz.captureSourceScreenshot({
-                          sourceId: chosen.id,
-                          hideWindow: true,
-                        });
-                        if (res.ok && res.dataUrl) {
-                          studioActions.openSnapshotStudioWithImage(
-                            res.dataUrl,
-                            res.width || 1920,
-                            res.height || 1080,
-                            chosen.name
-                          );
-                          return;
-                        }
-                      }
-                      studioActions.setView('snapshot');
-                    }}
+                    title={
+                      snipHotkeyLabel
+                        ? `Dim screens to select area or take Full Screen (${snipHotkeyLabel})`
+                        : 'Dim screens to select area or take Full Screen'
+                    }
+                    onClick={() => studioActions.triggerSnipScreenshot()}
                     className="h-11 px-3.5 rounded-xl bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-[#F5F5F7] font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Camera size={16} />
                     <span>Screenshot</span>
                   </button>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-[#71717A] font-mono-code px-0.5">
-                  <span>Stop: Alt+Shift+S</span>
-                  <span>Snip: Alt+Shift+C</span>
+
+                <div className="flex items-center justify-between text-[11px] text-[#A1A1AA] font-mono-code px-0.5">
+                  <span>Rec/Stop: {recHotkeyLabel || 'Unbound'}</span>
+                  <button
+                    type="button"
+                    onClick={() => studioActions.setShortcutsModalOpen(true)}
+                    className="text-[#0A84FF] hover:underline font-sans font-medium cursor-pointer"
+                  >
+                    Edit Shortcuts
+                  </button>
+                  <span>Shot: {snipHotkeyLabel || 'Unbound'}</span>
                 </div>
               </>
             ) : (
@@ -733,7 +654,7 @@ export const RecorderSetup: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={handleTogglePause}
+                    onClick={() => studioActions.togglePauseRecordingSession()}
                     className="h-10 rounded-lg bg-[#2E2E34] hover:bg-[#383840] text-[#F5F5F7] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {isPaused ? <Play weight="fill" size={14} /> : <Pause weight="fill" size={14} />}
@@ -742,11 +663,11 @@ export const RecorderSetup: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={handleStopRecording}
+                    onClick={() => studioActions.stopRecordingSession()}
                     className="h-10 rounded-lg bg-[#FF453A] hover:bg-[#FF564C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Stop weight="fill" size={14} />
-                    <span>Finish</span>
+                    <span>Finish {recHotkeyLabel ? `(${recHotkeyLabel})` : ''}</span>
                   </button>
                 </div>
               </div>

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { ShortcutActionId } from '../src/shared/shortcuts';
 import type {
   CaptureSourceInfo,
   RawHookEvent,
@@ -108,18 +109,47 @@ const edsimzBridge = {
   captureInteractiveRegion: (): Promise<NativeScreenshotResult> =>
     ipcRenderer.invoke('screenshot:captureRegion'),
 
+  captureFullAllScreens: (): Promise<NativeScreenshotResult> =>
+    ipcRenderer.invoke('screenshot:captureFullAllScreens'),
+
   getSnipFreezeFrame: (
     displayIdx?: number
   ): Promise<{
     dataUrl: string;
     scaleFactor: number;
     displayLabel?: string;
+    totalDisplays?: number;
+    physX?: number;
+    physY?: number;
     physicalWidth?: number;
     physicalHeight?: number;
+    virtualBounds?: { x: number; y: number; width: number; height: number };
   } | null> => ipcRenderer.invoke('screenshot:getSnipFreezeFrame', displayIdx),
+
+  syncSnipSelection: (sel: {
+    active: boolean;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  }): void => {
+    ipcRenderer.send('screenshot:syncSnipSelection', sel);
+  },
+
+  onSnipSelectionState: (
+    cb: (sel: { active: boolean; x1: number; y1: number; x2: number; y2: number }) => void
+  ): (() => void) => {
+    const listener = (
+      _e: unknown,
+      payload: { active: boolean; x1: number; y1: number; x2: number; y2: number }
+    ) => cb(payload);
+    ipcRenderer.on('screenshot:snipSelectionState', listener);
+    return () => ipcRenderer.removeListener('screenshot:snipSelectionState', listener);
+  },
 
   completeRegionSnip: (rect: {
     canceled: boolean;
+    mode?: 'region' | 'full-all' | 'full-display';
     displayIdx?: number;
     x?: number;
     y?: number;
@@ -127,6 +157,7 @@ const edsimzBridge = {
     height?: number;
     viewportWidth?: number;
     viewportHeight?: number;
+    globalPhysRect?: { x: number; y: number; width: number; height: number };
   }): void => {
     ipcRenderer.send('screenshot:completeRegionSnip', rect);
   },
@@ -135,6 +166,21 @@ const edsimzBridge = {
     const listener = () => cb();
     ipcRenderer.on('screenshot:quickSnipShortcut', listener);
     return () => ipcRenderer.removeListener('screenshot:quickSnipShortcut', listener);
+  },
+
+  /* ---- Customizable Global Shortcuts ---- */
+  updateGlobalShortcuts: (
+    bindings: Partial<Record<ShortcutActionId, string>>
+  ): Promise<{ ok: boolean; failed: ShortcutActionId[] }> =>
+    ipcRenderer.invoke('shortcuts:updateGlobal', bindings),
+
+  setShortcutsSuspended: (suspended: boolean): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('shortcuts:setSuspended', suspended),
+
+  onGlobalShortcutAction: (cb: (actionId: ShortcutActionId) => void): (() => void) => {
+    const listener = (_e: unknown, actionId: ShortcutActionId) => cb(actionId);
+    ipcRenderer.on('shortcuts:triggered', listener);
+    return () => ipcRenderer.removeListener('shortcuts:triggered', listener);
   },
 
   /* ---- System Clipboard for Snapshot Studio ---- */

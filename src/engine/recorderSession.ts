@@ -1,3 +1,4 @@
+import type { ShortcutActionId } from '../shared/shortcuts';
 import type {
   CaptureSourceInfo,
   InputFocusTelemetryEvent,
@@ -87,17 +88,41 @@ declare global {
         sourceName?: string;
         error?: string;
       }>;
+      captureFullAllScreens: () => Promise<{
+        ok: boolean;
+        canceled?: boolean;
+        dataUrl?: string;
+        width?: number;
+        height?: number;
+        sourceName?: string;
+        error?: string;
+      }>;
       getSnipFreezeFrame: (
         displayIdx?: number
       ) => Promise<{
         dataUrl: string;
         scaleFactor: number;
         displayLabel?: string;
+        totalDisplays?: number;
+        physX?: number;
+        physY?: number;
         physicalWidth?: number;
         physicalHeight?: number;
+        virtualBounds?: { x: number; y: number; width: number; height: number };
       } | null>;
+      syncSnipSelection: (sel: {
+        active: boolean;
+        x1: number;
+        y1: number;
+        x2: number;
+        y2: number;
+      }) => void;
+      onSnipSelectionState: (
+        cb: (sel: { active: boolean; x1: number; y1: number; x2: number; y2: number }) => void
+      ) => () => void;
       completeRegionSnip: (rect: {
         canceled: boolean;
+        mode?: 'region' | 'full-all' | 'full-display';
         displayIdx?: number;
         x?: number;
         y?: number;
@@ -105,8 +130,14 @@ declare global {
         height?: number;
         viewportWidth?: number;
         viewportHeight?: number;
+        globalPhysRect?: { x: number; y: number; width: number; height: number };
       }) => void;
       onTriggerQuickRegionSnip: (cb: () => void) => () => void;
+      updateGlobalShortcuts: (
+        bindings: Partial<Record<ShortcutActionId, string>>
+      ) => Promise<{ ok: boolean; failed: ShortcutActionId[] }>;
+      setShortcutsSuspended: (suspended: boolean) => Promise<{ ok: boolean }>;
+      onGlobalShortcutAction: (cb: (actionId: ShortcutActionId) => void) => () => void;
       copyPngToClipboard: (bytes: Uint8Array) => Promise<{ ok: boolean }>;
       readClipboardImage: () => Promise<{
         hasImage: boolean;
