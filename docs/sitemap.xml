@@ -11,6 +11,22 @@
       <image:loc>https://hussienx123.github.io/edsimz-recorder/assets/showcase-poster.png</image:loc>
       <image:title>EdSimz Recorder — Free Open-Source Screen Recorder &amp; Motion Editor</image:title>
     </image:image>
+    <image:image>
+      <image:loc>https://hussienx123.github.io/edsimz-recorder/assets/scene-1-physics.png</image:loc>
+      <image:title>EdSimz Recorder — Zero-Lag 2-Tau Lookahead Spring Cursor Physics</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://hussienx123.github.io/edsimz-recorder/assets/scene-2-cage.png</image:loc>
+      <image:title>EdSimz Recorder — 45% Deadzone Camera Cage Automatic Click Zoom</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://hussienx123.github.io/edsimz-recorder/assets/scene-3-timeline.png</image:loc>
+      <image:title>EdSimz Recorder — Multi-Monitor DPI Capture &amp; Multi-Track Audio Timeline Editor</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://hussienx123.github.io/edsimz-recorder/assets/scene-4-snapshots.png</image:loc>
+      <image:title>EdSimz Recorder — Alt+Shift+C Code Snapshot Studio &amp; 4K Hardware WebCodecs Export</image:title>
+    </image:image>
     <video:video>
       <video:thumbnail_loc>https://hussienx123.github.io/edsimz-recorder/assets/showcase-poster.png</video:thumbnail_loc>
       <video:title>EdSimz Recorder — Official Motion Graphic Showcase</video:title>

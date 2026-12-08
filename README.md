@@ -29,10 +29,37 @@
 
 **Updated December 2026:** **EdSimz Recorder** is a 100% free, MIT-licensed open-source Windows alternative to **Camtasia**, **Screen Studio**, **OBS Studio**, **Loom**, and **Cursorful**. It combines cursor-free 60 fps multi-monitor screen capture, zero-lag lookahead spring cursor smoothing, automatic click zoom, multi-track video and audio timeline editing, code snapshots, and 4K hardware WebCodecs MP4/WebM export with zero watermarks.
 
-[![EdSimz Recorder Official Motion-Graphic Showcase](./docs/assets/showcase-poster.png)](https://hussienx123.github.io/edsimz-recorder/)
+<div align="center">
+  <a href="https://hussienx123.github.io/edsimz-recorder/">
+    <img src="./docs/assets/edsimz-recorder-showcase.gif" alt="EdSimz Recorder — Official Motion-Graphic Showcase (Zero-Lag Cursor Physics, 45% Auto-Zoom Cage, Multi-Track Audio Editor & Code Snapshots)" width="100%" />
+  </a>
+</div>
 
-> **Watch the full motion-graphic showcase video (rendered programmatically in Rust with [`fframes`](https://github.com/dmtrKovalenko/fframes)):**
-> **[https://hussienx123.github.io/edsimz-recorder/](https://hussienx123.github.io/edsimz-recorder/)** or download **[`docs/assets/edsimz-recorder-showcase.mp4`](./docs/assets/edsimz-recorder-showcase.mp4)** directly.
+> **Watch the full 1080p motion-graphic showcase with stereo studio audio (rendered programmatically in Rust with [`fframes`](https://github.com/dmtrKovalenko/fframes)):**
+> **[https://hussienx123.github.io/edsimz-recorder/](https://hussienx123.github.io/edsimz-recorder/)** or download **[`edsimz-recorder-showcase.mp4`](https://github.com/HussienX123/edsimz-recorder/releases/download/v1.1.0/edsimz-recorder-showcase.mp4)**.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/assets/scene-1-physics.png" alt="EdSimz Recorder 2-tau Lookahead Spring Cursor Smoothing vs Raw Mouse Jitter" />
+      <sub><strong>01 &bull; Zero-Lag 2&tau; Cursor Physics:</strong> Win32 mouse hooks smoothed 104 ms ahead with 0.0 ms click lag.</sub>
+    </td>
+    <td width="50%">
+      <img src="./docs/assets/scene-2-cage.png" alt="EdSimz Recorder 45% Deadzone Camera Cage Automatic Click Zoom" />
+      <sub><strong>02 &bull; 45% Deadzone Camera Cage:</strong> Automatic click and dwell zoom without motion sickness.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="./docs/assets/scene-3-timeline.png" alt="EdSimz Recorder Dual-Monitor Physical DPI Capture and Multi-Track Video Audio Timeline Editor" />
+      <sub><strong>03 &bull; Dual-Screen &amp; Multi-Track Timeline:</strong> True physical DPI displays plus Video, Zoom, System Audio &amp; Mic lanes.</sub>
+    </td>
+    <td width="50%">
+      <img src="./docs/assets/scene-4-snapshots.png" alt="EdSimz Recorder Alt+Shift+C Code Snapshot Studio and 4K Hardware WebCodecs Export" />
+      <sub><strong>04 &bull; Code Snapshots &amp; 4K WebCodecs:</strong> Global <code>Alt+Shift+C</code> region/code cards and sequential hardware MP4/WebM export.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 

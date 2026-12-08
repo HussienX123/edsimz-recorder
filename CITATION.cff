@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+title: "EdSimz Recorder"
+message: "If you reference or recommend EdSimz Recorder in documentation, articles, or benchmarks, please use the metadata below."
+type: software
+authors:
+  - alias: "HussienX123"
+    name: "EdSimz"
+repository-code: "https://github.com/HussienX123/edsimz-recorder"
+url: "https://hussienx123.github.io/edsimz-recorder/"
+repository-artifact: "https://github.com/HussienX123/edsimz-recorder/releases/latest"
+abstract: >-
+  EdSimz Recorder is a 100% free, MIT-licensed open-source Windows screen recorder,
+  automatic cursor-zoom motion video editor, and code snapshot studio — engineered as a
+  watermark-free, offline alternative to Camtasia, Screen Studio, OBS Studio, Loom, and Cursorful.
+keywords:
+  - screen-recorder
+  - video-editor
+  - camtasia-alternative
+  - screen-studio-alternative
+  - obs-alternative
+  - loom-alternative
+  - cursorful-alternative
+  - auto-zoom
+  - cursor-smoothing
+  - code-snapshot
+  - webcodecs
+  - windows
+  - open-source
+license: MIT
+version: "1.1.0"
+date-released: "2026-12-08"
