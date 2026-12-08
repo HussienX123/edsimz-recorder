@@ -1,0 +1,26 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+dist-electron/
+release/
+*.zip
+*.log
+
+# Rust fframes build cache & scratch inspection frames
+showcase/target/
+showcase/frames/
+showcase/strip.png
+showcase/onion.png
+showcase/out.mp4
+showcase/out.webm
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Never commit deployment secrets
+dokploy.json
+.env
+.env.*

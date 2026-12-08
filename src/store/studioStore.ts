@@ -1,0 +1,890 @@
+import { useSyncExternalStore } from 'react';
+import { extractAudioPeaksFromBlob } from '../engine/audioUtils';
+import { generateAutoZoomSegments, scaleForZoomDepth } from '../engine/autoZoom';
+import { CURATED_BACKGROUNDS, DEFAULT_STUDIO_SETTINGS } from '../engine/presets';
+import type { CompletedRecordingResult } from '../engine/recorderSession';
+import {
+  createDefaultTrimClips,
+  getTotalOutputDurationMs,
+  mapOutputTimeToSource,
+  splitClipAtOutputTime,
+} from '../engine/timelineMath';
+import type {
+  AudioTrackClip,
+  RecordingTelemetryBundle,
+  SnapshotAnnotation,
+  SnapshotStudioSettings,
+  StudioStyleSettings,
+  TrimClipSegment,
+  ZoomDepthPreset,
+  ZoomSegment,
+} from '../shared/types';
+
+interface UndoableSnapshot {
+  settings: StudioStyleSettings;
+  zoomSegments: ZoomSegment[];
+  trimClips: TrimClipSegment[];
+  audioTracks: AudioTrackClip[];
+}
+
+export const DEFAULT_SNAPSHOT_SETTINGS: SnapshotStudioSettings = {
+  mode: 'image',
+  aspectRatio: 'auto',
+  background: structuredClone(CURATED_BACKGROUNDS[1].config),
+  transparentBackground: false,
+  padding: 0.085,
+  cornerRadius: 14,
+  borderStyle: 'glass-ring',
+  borderWidth: 8,
+  borderColor: '#FFFFFF',
+  shadowIntensity: 0.68,
+  windowFrame: 'macos-dark',
+  windowTitle: 'edsimz-studio.ts',
+  watermarkText: '',
+  exportScale: 2,
+  codeText: `// Zero-lag lookahead spring damper (EdSimz Studio)
+export function evaluateLookaheadCursor(
+  rawSamples: CursorPoint[],
+  timeMs: number,
+  decayMs = 52
+): Point2D {
+  const target = sampleTrajectoryAt(rawSamples, timeMs + 2 * decayMs);
+  return stepCriticallyDampedSpring(target, decayMs);
+}`,
+  codeLanguage: 'typescript',
+  codeTheme: 'tokyo-night',
+  codeFontSize: 17,
+  showLineNumbers: true,
+};
+
+export interface StudioState {
+  view: 'recorder' | 'editor' | 'snapshot';
+  projectName: string;
+
+  screenBlob: Blob | null;
+  screenVideoUrl: string | null;
+  systemAudioBlob: Blob | null;
+  webcamBlob: Blob | null;
+  webcamVideoUrl: string | null;
+  micBlob: Blob | null;
+  micAudioUrl: string | null;
+  wallpaperImageUrl: string | null;
+
+  telemetry: RecordingTelemetryBundle | null;
+  settings: StudioStyleSettings;
+  zoomSegments: ZoomSegment[];
+  trimClips: TrimClipSegment[];
+  audioTracks: AudioTrackClip[];
+
+  playheadOutputMs: number;
+  isPlaying: boolean;
+  selectedZoomId: string | null;
+  selectedClipId: string | null;
+  selectedAudioTrackId: string | null;
+  pickingManualZoomTarget: boolean;
+  showCageDebug: boolean;
+
+  /* ---- Screenshot & Code Snapshot Studio State ---- */
+  snapshotImageDataUrl: string | null;
+  snapshotSourceWidth: number;
+  snapshotSourceHeight: number;
+  snapshotSettings: SnapshotStudioSettings;
+  snapshotAnnotations: SnapshotAnnotation[];
+
+  undoStack: UndoableSnapshot[];
+  redoStack: UndoableSnapshot[];
+}
+
+const initialState: StudioState = {
+  view: 'recorder',
+  projectName: 'EdSimz Recording',
+
+  screenBlob: null,
+  screenVideoUrl: null,
+  systemAudioBlob: null,
+  webcamBlob: null,
+  webcamVideoUrl: null,
+  micBlob: null,
+  micAudioUrl: null,
+  wallpaperImageUrl: null,
+
+  telemetry: null,
+  settings: structuredClone(DEFAULT_STUDIO_SETTINGS),
+  zoomSegments: [],
+  trimClips: [],
+  audioTracks: [],
+
+  playheadOutputMs: 0,
+  isPlaying: false,
+  selectedZoomId: null,
+  selectedClipId: null,
+  selectedAudioTrackId: null,
+  pickingManualZoomTarget: false,
+  showCageDebug: false,
+
+  snapshotImageDataUrl: null,
+  snapshotSourceWidth: 1600,
+  snapshotSourceHeight: 960,
+  snapshotSettings: structuredClone(DEFAULT_SNAPSHOT_SETTINGS),
+  snapshotAnnotations: [],
+
+  undoStack: [],
+  redoStack: [],
+};
+
+let state: StudioState = initialState;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  listeners.forEach((fn) => fn());
+}
+
+function cloneAudioTrackMeta(tracks: AudioTrackClip[]): AudioTrackClip[] {
+  return tracks.map((t) => ({
+    ...t,
+    waveformPeaks: [...t.waveformPeaks],
+  }));
+}
+
+function makeSnapshot(s: StudioState): UndoableSnapshot {
+  return {
+    settings: structuredClone(s.settings),
+    zoomSegments: structuredClone(s.zoomSegments),
+    trimClips: structuredClone(s.trimClips),
+    audioTracks: cloneAudioTrackMeta(s.audioTracks),
+  };
+}
+
+function pushUndoHistory(current: StudioState): Pick<StudioState, 'undoStack' | 'redoStack'> {
+  const stack = [...current.undoStack, makeSnapshot(current)];
+  if (stack.length > 45) stack.shift();
+  return {
+    undoStack: stack,
+    redoStack: [],
+  };
+}
+
+export const studioActions = {
+  getState: (): StudioState => state,
+
+  setView: (view: 'recorder' | 'editor' | 'snapshot'): void => {
+    state = { ...state, view, isPlaying: false };
+    emit();
+  },
+
+  setProjectName: (projectName: string): void => {
+    state = { ...state, projectName };
+    emit();
+  },
+
+  loadCompletedRecording: (result: CompletedRecordingResult, title?: string): void => {
+    if (state.screenVideoUrl) URL.revokeObjectURL(state.screenVideoUrl);
+    if (state.webcamVideoUrl) URL.revokeObjectURL(state.webcamVideoUrl);
+    if (state.micAudioUrl) URL.revokeObjectURL(state.micAudioUrl);
+    for (const tr of state.audioTracks) {
+      if (tr.audioUrl) URL.revokeObjectURL(tr.audioUrl);
+    }
+
+    const screenVideoUrl = URL.createObjectURL(result.screenBlob);
+    const webcamVideoUrl =
+      result.webcamBlob && result.webcamBlob.size > 0
+        ? URL.createObjectURL(result.webcamBlob)
+        : null;
+    const micAudioUrl =
+      result.micBlob && result.micBlob.size > 0 ? URL.createObjectURL(result.micBlob) : null;
+
+    const baseSettings: StudioStyleSettings = {
+      ...structuredClone(DEFAULT_STUDIO_SETTINGS),
+      osCursorBakedInVideo: result.telemetry.osCursorBaked,
+      showCustomCursor: !result.telemetry.osCursorBaked,
+      webcam: {
+        ...DEFAULT_STUDIO_SETTINGS.webcam,
+        enabled: Boolean(webcamVideoUrl),
+      },
+    };
+
+    const autoZooms = generateAutoZoomSegments(
+      result.telemetry.mouseEvents,
+      result.telemetry.keyChords,
+      result.telemetry.durationMs,
+      baseSettings.defaultZoomDepth
+    );
+    const clips = createDefaultTrimClips(result.telemetry.durationMs);
+
+    // Build initial multi-track audio lanes from recorded System Audio & Microphone streams
+    const initialAudioTracks: AudioTrackClip[] = [];
+    const durMs = result.telemetry.durationMs;
+
+    const sysSourceBlob =
+      result.systemAudioBlob && result.systemAudioBlob.size > 0
+        ? result.systemAudioBlob
+        : result.telemetry.hasSystemAudio
+          ? result.screenBlob
+          : null;
+
+    if (sysSourceBlob) {
+      const sysUrl = URL.createObjectURL(sysSourceBlob);
+      const sysTrackId = `audio-sys-${Date.now().toString(36)}`;
+      initialAudioTracks.push({
+        id: sysTrackId,
+        trackId: 'system-main',
+        name: 'System Audio',
+        kind: 'system',
+        linkedToVideoClips: true,
+        timelineStartMs: 0,
+        sourceStartMs: 0,
+        sourceEndMs: durMs,
+        sourceDurationMs: durMs,
+        volume: 1.0,
+        muted: false,
+        solo: false,
+        fadeInMs: 0,
+        fadeOutMs: 0,
+        waveformPeaks:
+          result.telemetry.systemWaveformPeaks || result.telemetry.waveformPeaks || [],
+        audioUrl: sysUrl,
+        audioBlob: sysSourceBlob,
+      });
+
+      // Refine accurate waveform peaks from decoded PCM asynchronously
+      extractAudioPeaksFromBlob(sysSourceBlob).then((decoded) => {
+        if (decoded.hasAudio && decoded.peaks.length > 0) {
+          const cur = state.audioTracks.find((t) => t.id === sysTrackId);
+          if (cur) {
+            state = {
+              ...state,
+              audioTracks: state.audioTracks.map((t) =>
+                t.id === sysTrackId
+                  ? {
+                      ...t,
+                      waveformPeaks: decoded.peaks,
+                      sourceDurationMs: decoded.durationMs || t.sourceDurationMs,
+                    }
+                  : t
+              ),
+            };
+            emit();
+          }
+        }
+      });
+    }
+
+    if (result.micBlob && result.micBlob.size > 0) {
+      const micUrl = URL.createObjectURL(result.micBlob);
+      const micTrackId = `audio-mic-${Date.now().toString(36)}`;
+      initialAudioTracks.push({
+        id: micTrackId,
+        trackId: 'mic-main',
+        name: 'Microphone',
+        kind: 'mic',
+        linkedToVideoClips: true,
+        timelineStartMs: 0,
+        sourceStartMs: 0,
+        sourceEndMs: durMs,
+        sourceDurationMs: durMs,
+        volume: 1.0,
+        muted: false,
+        solo: false,
+        fadeInMs: 0,
+        fadeOutMs: 0,
+        waveformPeaks: result.telemetry.micWaveformPeaks || result.telemetry.waveformPeaks || [],
+        audioUrl: micUrl,
+        audioBlob: result.micBlob,
+      });
+
+      extractAudioPeaksFromBlob(result.micBlob).then((decoded) => {
+        if (decoded.hasAudio && decoded.peaks.length > 0) {
+          const cur = state.audioTracks.find((t) => t.id === micTrackId);
+          if (cur) {
+            state = {
+              ...state,
+              audioTracks: state.audioTracks.map((t) =>
+                t.id === micTrackId
+                  ? {
+                      ...t,
+                      waveformPeaks: decoded.peaks,
+                      sourceDurationMs: decoded.durationMs || t.sourceDurationMs,
+                    }
+                  : t
+              ),
+            };
+            emit();
+          }
+        }
+      });
+    }
+
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    state = {
+      ...state,
+      view: 'editor',
+      projectName: title || `EdSimz Capture ${stamp}`,
+      screenBlob: result.screenBlob,
+      screenVideoUrl,
+      systemAudioBlob: result.systemAudioBlob,
+      webcamBlob: result.webcamBlob,
+      webcamVideoUrl,
+      micBlob: result.micBlob,
+      micAudioUrl,
+      telemetry: result.telemetry,
+      settings: baseSettings,
+      zoomSegments: autoZooms,
+      trimClips: clips,
+      audioTracks: initialAudioTracks,
+      playheadOutputMs: 0,
+      isPlaying: false,
+      selectedZoomId: autoZooms[0]?.id ?? null,
+      selectedClipId: clips[0]?.id ?? null,
+      selectedAudioTrackId: initialAudioTracks[0]?.id ?? null,
+      pickingManualZoomTarget: false,
+      undoStack: [],
+      redoStack: [],
+    };
+    emit();
+  },
+
+  /* ==================== MULTI-TRACK AUDIO EDITING ACTIONS ==================== */
+
+  importCustomAudioTrack: async (file: File, atTimelineMs?: number): Promise<void> => {
+    const decoded = await extractAudioPeaksFromBlob(file);
+    const totalOut = Math.max(1000, getTotalOutputDurationMs(state.trimClips));
+    const startAt = Math.max(
+      0,
+      Math.min(totalOut - 300, Math.round(atTimelineMs ?? state.playheadOutputMs))
+    );
+    const intrinsicDur = decoded.durationMs > 0 ? decoded.durationMs : totalOut;
+    const endSrc = Math.min(intrinsicDur, Math.max(500, totalOut - startAt));
+    const url = URL.createObjectURL(file);
+    const id = `audio-custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+
+    const newTrack: AudioTrackClip = {
+      id,
+      trackId: id,
+      name: file.name.replace(/\.[^.]+$/, '') || 'Audio Track',
+      kind: 'custom',
+      linkedToVideoClips: false,
+      timelineStartMs: startAt,
+      sourceStartMs: 0,
+      sourceEndMs: endSrc,
+      sourceDurationMs: intrinsicDur,
+      volume: 0.85,
+      muted: false,
+      solo: false,
+      fadeInMs: 180,
+      fadeOutMs: 350,
+      waveformPeaks:
+        decoded.peaks.length > 0
+          ? decoded.peaks
+          : Array.from({ length: 120 }, (_, i) =>
+              Number((0.22 + 0.45 * Math.abs(Math.sin(i * 0.21))).toFixed(2))
+            ),
+      audioUrl: url,
+      audioBlob: file,
+    };
+
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      audioTracks: [...state.audioTracks, newTrack],
+      selectedAudioTrackId: newTrack.id,
+    };
+    emit();
+  },
+
+  selectAudioTrack: (audioId: string | null): void => {
+    state = { ...state, selectedAudioTrackId: audioId };
+    emit();
+  },
+
+  updateAudioTrack: (
+    audioId: string,
+    patch: Partial<AudioTrackClip>,
+    recordUndo = true
+  ): void => {
+    const history = recordUndo ? pushUndoHistory(state) : {};
+    const next = state.audioTracks.map((t) => {
+      if (t.id !== audioId) return t;
+      const updated = { ...t, ...patch };
+      updated.volume = Math.max(0, Math.min(2.0, updated.volume));
+      updated.timelineStartMs = Math.max(0, Math.round(updated.timelineStartMs));
+      updated.sourceStartMs = Math.max(
+        0,
+        Math.min(updated.sourceDurationMs - 150, Math.round(updated.sourceStartMs))
+      );
+      updated.sourceEndMs = Math.max(
+        updated.sourceStartMs + 150,
+        Math.min(updated.sourceDurationMs, Math.round(updated.sourceEndMs))
+      );
+      return updated;
+    });
+
+    state = {
+      ...state,
+      ...history,
+      audioTracks: next,
+    };
+    emit();
+  },
+
+  detachAudioTrackFromVideo: (audioId: string): void => {
+    const target = state.audioTracks.find((t) => t.id === audioId);
+    if (!target || !target.linkedToVideoClips) return;
+    const totalOut = Math.max(500, getTotalOutputDurationMs(state.trimClips));
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      audioTracks: state.audioTracks.map((t) =>
+        t.id === audioId
+          ? {
+              ...t,
+              linkedToVideoClips: false,
+              timelineStartMs: 0,
+              sourceStartMs: 0,
+              sourceEndMs: Math.min(t.sourceDurationMs, totalOut),
+            }
+          : t
+      ),
+    };
+    emit();
+  },
+
+  splitAudioTrackAtPlayhead: (audioId?: string): void => {
+    const id = audioId ?? state.selectedAudioTrackId;
+    if (!id) return;
+    const target = state.audioTracks.find((t) => t.id === id);
+    if (!target) return;
+
+    // If linked to video, detach first so the user can edit the two halves independently
+    const totalOut = Math.max(500, getTotalOutputDurationMs(state.trimClips));
+    const working: AudioTrackClip = target.linkedToVideoClips
+      ? {
+          ...target,
+          linkedToVideoClips: false,
+          timelineStartMs: 0,
+          sourceStartMs: 0,
+          sourceEndMs: Math.min(target.sourceDurationMs, totalOut),
+        }
+      : target;
+
+    const clipDurMs = working.sourceEndMs - working.sourceStartMs;
+    const localCutMs = Math.round(state.playheadOutputMs - working.timelineStartMs);
+    if (localCutMs < 200 || localCutMs > clipDurMs - 200) return;
+
+    const splitSrcMs = working.sourceStartMs + localCutMs;
+    const leftClip: AudioTrackClip = {
+      ...working,
+      sourceEndMs: splitSrcMs,
+      fadeOutMs: Math.min(working.fadeOutMs, 60),
+    };
+    const rightId = `${working.id}-part-${Date.now().toString(36).slice(-4)}`;
+    const rightClip: AudioTrackClip = {
+      ...working,
+      id: rightId,
+      name: `${working.name} (2)`,
+      timelineStartMs: working.timelineStartMs + localCutMs,
+      sourceStartMs: splitSrcMs,
+      fadeInMs: Math.min(working.fadeInMs, 60),
+      audioUrl: working.audioBlob ? URL.createObjectURL(working.audioBlob) : working.audioUrl,
+    };
+
+    const idx = state.audioTracks.findIndex((t) => t.id === id);
+    const next = [...state.audioTracks];
+    next.splice(idx, 1, leftClip, rightClip);
+
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      audioTracks: next,
+      selectedAudioTrackId: rightClip.id,
+    };
+    emit();
+  },
+
+  deleteAudioTrack: (audioId: string): void => {
+    const history = pushUndoHistory(state);
+    const next = state.audioTracks.filter((t) => t.id !== audioId);
+    state = {
+      ...state,
+      ...history,
+      audioTracks: next,
+      selectedAudioTrackId:
+        state.selectedAudioTrackId === audioId ? next[0]?.id ?? null : state.selectedAudioTrackId,
+    };
+    emit();
+  },
+
+  /* ==================== SCREENSHOT & CODE SNAPSHOT STUDIO ACTIONS ==================== */
+
+  openSnapshotStudioWithImage: (
+    dataUrl: string,
+    width: number,
+    height: number,
+    title?: string
+  ): void => {
+    state = {
+      ...state,
+      view: 'snapshot',
+      isPlaying: false,
+      snapshotImageDataUrl: dataUrl,
+      snapshotSourceWidth: Math.max(16, width),
+      snapshotSourceHeight: Math.max(16, height),
+      snapshotAnnotations: [],
+      snapshotSettings: {
+        ...state.snapshotSettings,
+        mode: 'image',
+        windowTitle: title ?? state.snapshotSettings.windowTitle,
+      },
+    };
+    emit();
+  },
+
+  openCodeSnapshotStudio: (): void => {
+    state = {
+      ...state,
+      view: 'snapshot',
+      isPlaying: false,
+      snapshotSettings: {
+        ...state.snapshotSettings,
+        mode: 'code',
+      },
+    };
+    emit();
+  },
+
+  updateSnapshotSettings: (
+    updater:
+      | Partial<SnapshotStudioSettings>
+      | ((prev: SnapshotStudioSettings) => SnapshotStudioSettings)
+  ): void => {
+    const next =
+      typeof updater === 'function'
+        ? updater(state.snapshotSettings)
+        : { ...state.snapshotSettings, ...updater };
+    state = {
+      ...state,
+      snapshotSettings: next,
+    };
+    emit();
+  },
+
+  addSnapshotAnnotation: (ann: SnapshotAnnotation): void => {
+    state = {
+      ...state,
+      snapshotAnnotations: [...state.snapshotAnnotations, ann],
+    };
+    emit();
+  },
+
+  deleteLastSnapshotAnnotation: (): void => {
+    if (state.snapshotAnnotations.length === 0) return;
+    state = {
+      ...state,
+      snapshotAnnotations: state.snapshotAnnotations.slice(0, -1),
+    };
+    emit();
+  },
+
+  clearSnapshotAnnotations: (): void => {
+    state = {
+      ...state,
+      snapshotAnnotations: [],
+    };
+    emit();
+  },
+
+  /* ==================== VIDEO STUDIO SETTINGS, ZOOMS & CLIPS ==================== */
+
+  updateSettings: (
+    updater: Partial<StudioStyleSettings> | ((prev: StudioStyleSettings) => StudioStyleSettings),
+    recordUndo = true
+  ): void => {
+    const history = recordUndo ? pushUndoHistory(state) : {};
+    const nextSettings =
+      typeof updater === 'function'
+        ? updater(state.settings)
+        : { ...state.settings, ...updater };
+    state = {
+      ...state,
+      ...history,
+      settings: nextSettings,
+    };
+    emit();
+  },
+
+  setCustomWallpaper: (dataUrl: string): void => {
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      wallpaperImageUrl: dataUrl,
+      settings: {
+        ...state.settings,
+        background: {
+          ...state.settings.background,
+          type: 'image',
+          presetId: 'custom-image',
+          customImageDataUrl: dataUrl,
+        },
+      },
+    };
+    emit();
+  },
+
+  setPlayheadOutputMs: (ms: number): void => {
+    const maxDur = getTotalOutputDurationMs(state.trimClips);
+    const clamped = Math.min(Math.max(0, ms), Math.max(0, maxDur));
+    state = { ...state, playheadOutputMs: clamped };
+    emit();
+  },
+
+  setIsPlaying: (isPlaying: boolean): void => {
+    state = { ...state, isPlaying };
+    emit();
+  },
+
+  togglePlay: (): void => {
+    const maxDur = getTotalOutputDurationMs(state.trimClips);
+    const shouldRestart = !state.isPlaying && state.playheadOutputMs >= maxDur - 25;
+    state = {
+      ...state,
+      isPlaying: !state.isPlaying,
+      playheadOutputMs: shouldRestart ? 0 : state.playheadOutputMs,
+    };
+    emit();
+  },
+
+  selectZoom: (zoomId: string | null): void => {
+    state = {
+      ...state,
+      selectedZoomId: zoomId,
+      pickingManualZoomTarget: false,
+    };
+    emit();
+  },
+
+  selectClip: (clipId: string | null): void => {
+    state = { ...state, selectedClipId: clipId };
+    emit();
+  },
+
+  setPickingManualZoomTarget: (picking: boolean): void => {
+    state = { ...state, pickingManualZoomTarget: picking };
+    emit();
+  },
+
+  setShowCageDebug: (show: boolean): void => {
+    state = { ...state, showCageDebug: show };
+    emit();
+  },
+
+  addZoomAtPlayhead: (): void => {
+    if (!state.telemetry) return;
+    const { sourceTimeMs } = mapOutputTimeToSource(state.playheadOutputMs, state.trimClips);
+    const dur = state.telemetry.durationMs;
+    const startMs = Math.max(0, Math.min(dur - 800, Math.round(sourceTimeMs)));
+    const endMs = Math.min(dur, startMs + 1800);
+    const depth = state.settings.defaultZoomDepth;
+
+    const newSeg: ZoomSegment = {
+      id: `zoom-${Date.now().toString(36)}`,
+      startMs,
+      endMs,
+      depth,
+      scale: scaleForZoomDepth(depth),
+      mode: 'follow-cursor',
+      targetX: 0.5,
+      targetY: 0.5,
+      autoGenerated: false,
+    };
+
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      zoomSegments: [...state.zoomSegments, newSeg].sort((a, b) => a.startMs - b.startMs),
+      selectedZoomId: newSeg.id,
+    };
+    emit();
+  },
+
+  updateZoomSegment: (
+    zoomId: string,
+    patch: Partial<ZoomSegment>,
+    recordUndo = true
+  ): void => {
+    const history = recordUndo ? pushUndoHistory(state) : {};
+    const next = state.zoomSegments
+      .map((z) => {
+        if (z.id !== zoomId) return z;
+        const updated = { ...z, ...patch };
+        if (patch.depth && patch.depth !== 'custom' && patch.scale === undefined) {
+          updated.scale = scaleForZoomDepth(patch.depth, updated.scale);
+        }
+        if (updated.endMs - updated.startMs < 350) {
+          updated.endMs = updated.startMs + 350;
+        }
+        return updated;
+      })
+      .sort((a, b) => a.startMs - b.startMs);
+
+    state = {
+      ...state,
+      ...history,
+      zoomSegments: next,
+    };
+    emit();
+  },
+
+  deleteZoomSegment: (zoomId: string): void => {
+    const history = pushUndoHistory(state);
+    const next = state.zoomSegments.filter((z) => z.id !== zoomId);
+    state = {
+      ...state,
+      ...history,
+      zoomSegments: next,
+      selectedZoomId: state.selectedZoomId === zoomId ? next[0]?.id ?? null : state.selectedZoomId,
+    };
+    emit();
+  },
+
+  regenerateAutoZooms: (depthOverride?: ZoomDepthPreset): void => {
+    if (!state.telemetry) return;
+    const depth = depthOverride ?? state.settings.defaultZoomDepth;
+    const autoZooms = generateAutoZoomSegments(
+      state.telemetry.mouseEvents,
+      state.telemetry.keyChords,
+      state.telemetry.durationMs,
+      depth
+    );
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      settings: { ...state.settings, defaultZoomDepth: depth, applyZooms: true },
+      zoomSegments: autoZooms,
+      selectedZoomId: autoZooms[0]?.id ?? null,
+    };
+    emit();
+  },
+
+  clearAllZooms: (): void => {
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      zoomSegments: [],
+      selectedZoomId: null,
+    };
+    emit();
+  },
+
+  splitClipAtPlayhead: (): void => {
+    const nextClips = splitClipAtOutputTime(state.trimClips, state.playheadOutputMs);
+    if (nextClips.length === state.trimClips.length) return;
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      trimClips: nextClips,
+    };
+    emit();
+  },
+
+  updateTrimClip: (
+    clipId: string,
+    patch: Partial<TrimClipSegment>,
+    recordUndo = true
+  ): void => {
+    const history = recordUndo ? pushUndoHistory(state) : {};
+    const nextClips = state.trimClips.map((c) => {
+      if (c.id !== clipId) return c;
+      const updated = { ...c, ...patch };
+      if (updated.sourceEndMs - updated.sourceStartMs < 250) {
+        updated.sourceEndMs = updated.sourceStartMs + 250;
+      }
+      return updated;
+    });
+    const maxOut = getTotalOutputDurationMs(nextClips);
+    state = {
+      ...state,
+      ...history,
+      trimClips: nextClips,
+      playheadOutputMs: Math.min(state.playheadOutputMs, maxOut),
+    };
+    emit();
+  },
+
+  deleteTrimClip: (clipId: string): void => {
+    if (state.trimClips.length <= 1) return;
+    const history = pushUndoHistory(state);
+    const nextClips = state.trimClips.filter((c) => c.id !== clipId);
+    const maxOut = getTotalOutputDurationMs(nextClips);
+    state = {
+      ...state,
+      ...history,
+      trimClips: nextClips,
+      selectedClipId: nextClips[0]?.id ?? null,
+      playheadOutputMs: Math.min(state.playheadOutputMs, maxOut),
+    };
+    emit();
+  },
+
+  resetTrimClips: (): void => {
+    if (!state.telemetry) return;
+    const history = pushUndoHistory(state);
+    const clips = createDefaultTrimClips(state.telemetry.durationMs);
+    state = {
+      ...state,
+      ...history,
+      trimClips: clips,
+      selectedClipId: clips[0].id,
+      playheadOutputMs: 0,
+    };
+    emit();
+  },
+
+  undo: (): void => {
+    if (state.undoStack.length === 0) return;
+    const prev = state.undoStack[state.undoStack.length - 1];
+    const currentSnap = makeSnapshot(state);
+    state = {
+      ...state,
+      settings: prev.settings,
+      zoomSegments: prev.zoomSegments,
+      trimClips: prev.trimClips,
+      audioTracks: prev.audioTracks,
+      undoStack: state.undoStack.slice(0, -1),
+      redoStack: [...state.redoStack, currentSnap],
+    };
+    emit();
+  },
+
+  redo: (): void => {
+    if (state.redoStack.length === 0) return;
+    const next = state.redoStack[state.redoStack.length - 1];
+    const currentSnap = makeSnapshot(state);
+    state = {
+      ...state,
+      settings: next.settings,
+      zoomSegments: next.zoomSegments,
+      trimClips: next.trimClips,
+      audioTracks: next.audioTracks,
+      undoStack: [...state.undoStack, currentSnap],
+      redoStack: state.redoStack.slice(0, -1),
+    };
+    emit();
+  },
+};
+
+export function useStudioStore<T>(selector: (s: StudioState) => T): T {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => selector(state)
+  );
+}

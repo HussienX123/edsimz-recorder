@@ -1,0 +1,75 @@
+{
+  "name": "edsimz-recorder",
+  "productName": "EdSimz Recorder",
+  "version": "1.1.0",
+  "license": "MIT",
+  "author": "HussienX123",
+  "homepage": "https://hussienx123.github.io/edsimz-recorder/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HussienX123/edsimz-recorder.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HussienX123/edsimz-recorder/issues"
+  },
+  "description": "100% free, open-source (MIT) Windows screen recorder, automatic cursor-zoom motion video editor, and code snapshot studio — watermark-free alternative to Camtasia, Screen Studio, OBS Studio, Loom, and Cursorful.",
+  "keywords": [
+    "screen-recorder",
+    "video-editor",
+    "camtasia-alternative",
+    "screen-studio-alternative",
+    "obs-alternative",
+    "loom-alternative",
+    "cursorful-alternative",
+    "auto-zoom",
+    "cursor-smoothing",
+    "code-snapshot",
+    "screenshot-tool",
+    "webcodecs",
+    "electron",
+    "windows",
+    "free-software",
+    "open-source"
+  ],
+  "main": "dist-electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "icon:gen": "node scripts/generate-icon.mjs",
+    "dev:vite": "vite --port 5179 --strictPort",
+    "build:electron": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --outdir=dist-electron --out-extension:.js=.cjs --external:electron --external:uiohook-napi",
+    "dev": "npm run build:electron && concurrently -k \"npm:dev:vite\" \"wait-on tcp:5179 && cross-env VITE_DEV_SERVER_URL=http://localhost:5179 electron .\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build && npm run build:electron",
+    "package:win": "npm run build && node scripts/package-win.mjs",
+    "start": "npm run build && electron ."
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.7",
+    "mediabunny": "^1.66.5",
+    "mp4-muxer": "^5.1.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "webm-muxer": "^5.0.2"
+  },
+  "optionalDependencies": {
+    "uiohook-napi": "^1.5.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/node": "^22.13.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^35.0.2",
+    "esbuild": "^0.25.0",
+    "rcedit": "^5.0.2",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7",
+    "wait-on": "^8.0.2"
+  }
+}

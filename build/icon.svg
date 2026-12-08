@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <!-- Apple HIG Flat Geometric App Icon — Zero Gradients -->
+  <!-- Base Squircle -->
+  <rect x="48" y="48" width="928" height="928" rx="216" fill="#16161A" />
+  <rect x="54" y="54" width="916" height="916" rx="210" stroke="#2E2E36" stroke-width="12" />
+
+  <!-- Inner Studio Stage Plate -->
+  <rect x="136" y="136" width="752" height="752" rx="148" fill="#1F1F25" stroke="#2C2C35" stroke-width="8" />
+
+  <!-- Viewfinder Framing Brackets (4 corners) -->
+  <path
+    d="M248 356V268C248 256.954 256.954 248 268 248H356"
+    stroke="#F5F5F7"
+    stroke-width="44"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M668 248H756C767.046 248 776 256.954 776 268V356"
+    stroke="#F5F5F7"
+    stroke-width="44"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M248 668V756C248 767.046 256.954 776 268 776H356"
+    stroke="#F5F5F7"
+    stroke-width="44"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M776 620V644"
+    stroke="#3A3A44"
+    stroke-width="36"
+    stroke-linecap="round"
+  />
+
+  <!-- Outer Precision Ring + Flat Signal-Red Record Core -->
+  <circle cx="492" cy="492" r="184" stroke="#32323C" stroke-width="24" />
+  <circle cx="492" cy="492" r="126" fill="#FF453A" />
+
+  <!-- Overlapping Precision Vector Cursor (Flat Apple System Blue #0A84FF) -->
+  <path
+    d="M556 540L828 654L698 704L648 834L556 540Z"
+    fill="#0A84FF"
+    stroke="#16161A"
+    stroke-width="36"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M556 540L828 654L698 704L648 834L556 540Z"
+    fill="#0A84FF"
+  />
+</svg>

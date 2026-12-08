@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import { synthesizeDemoAudioWavBlob } from '../src/engine/audioUtils';
+import { generateAutoZoomSegments } from '../src/engine/autoZoom';
+import { CODE_THEMES } from '../src/engine/snapshotCompositor';
+import {
+  buildCameraViewTrack,
+  clampViewportCenter,
+  updateDeadzoneCageGoal,
+} from '../src/engine/cameraCage';
+import { computeOutputDimensions } from '../src/engine/compositor';
+import { computeTimelineTimeMs } from '../src/engine/recorderSession';
+import { buildSmoothedCursorTrack, SecondOrderDamper } from '../src/engine/spring';
+import {
+  createDefaultTrimClips,
+  getTotalOutputDurationMs,
+  mapOutputTimeToSource,
+  mapSourceTimeToOutput,
+  splitClipAtOutputTime,
+} from '../src/engine/timelineMath';
+import type { MouseTelemetryEvent } from '../src/shared/types';
+
+describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine', () => {
+  it('converges analytically in SecondOrderDamper across large and small steps', () => {
+    const damper = new SecondOrderDamper(0.9, 50);
+    let state = { value: 0, velocity: 0 };
+    for (let i = 0; i < 60; i++) {
+      state = damper.step(state, 1, 16.67);
+    }
+    expect(state.value).toBeCloseTo(1, 3);
+    expect(Math.abs(state.velocity)).toBeLessThan(0.001);
+  });
+
+  it('eliminates high-frequency hand tremor while landing accurately on click targets via 2*tau lookahead', () => {
+    const events: MouseTelemetryEvent[] = [];
+    for (let t = 0; t <= 2000; t += 16) {
+      // Stationary around (0.5, 0.5) with high-frequency tremor
+      const tremor = (t / 16) % 2 === 0 ? 0.02 : -0.02;
+      events.push({
+        timeMs: t,
+        normX: 0.5 + tremor,
+        normY: 0.5 - tremor,
+        screenX: 960,
+        screenY: 540,
+        type: 'move',
+        cursor: 'default',
+      });
+    }
+    events.push({
+      timeMs: 1000,
+      normX: 0.5,
+      normY: 0.5,
+      screenX: 960,
+      screenY: 540,
+      type: 'down',
+      button: 'left',
+      cursor: 'pointer',
+    });
+    events.push({
+      timeMs: 1090,
+      normX: 0.5,
+      normY: 0.5,
+      screenX: 960,
+      screenY: 540,
+      type: 'up',
+      button: 'left',
+      cursor: 'pointer',
+    });
+
+    const smoothTrack = buildSmoothedCursorTrack(events, 2000, 'smooth');
+    const midSample = smoothTrack.sampleAt(1000);
+    // Tremor amplitude +/-0.02 should be heavily attenuated around 0.5
+    expect(Math.abs(midSample.x - 0.5)).toBeLessThan(0.006);
+    expect(smoothTrack.clicks).toHaveLength(1);
+    expect(midSample.pressScale).toBeLessThan(0.99);
+  });
+
+  it('clusters nearby clicks into one continuous zoom and splits far cross-screen jumps (>50% diagonal after 1s)', () => {
+    const mouseEvents: MouseTelemetryEvent[] = [
+      // Click 1 at top-left (t = 1200ms)
+      { timeMs: 1200, normX: 0.1, normY: 0.1, screenX: 100, screenY: 100, type: 'down', cursor: 'pointer' },
+      { timeMs: 1300, normX: 0.1, normY: 0.1, screenX: 100, screenY: 100, type: 'up', cursor: 'pointer' },
+      // Click 2 nearby 800ms later (t = 2100ms) -> should merge with Click 1!
+      { timeMs: 2100, normX: 0.15, normY: 0.14, screenX: 150, screenY: 140, type: 'down', cursor: 'pointer' },
+      { timeMs: 2200, normX: 0.15, normY: 0.14, screenX: 150, screenY: 140, type: 'up', cursor: 'pointer' },
+      // Click 3 far jump to bottom-right at t = 5200ms (>1s gap AND >50% diagonal) -> separate zoom!
+      { timeMs: 5200, normX: 0.92, normY: 0.9, screenX: 920, screenY: 900, type: 'down', cursor: 'pointer' },
+      { timeMs: 5300, normX: 0.92, normY: 0.9, screenX: 920, screenY: 900, type: 'up', cursor: 'pointer' },
+    ];
+
+    const zooms = generateAutoZoomSegments(mouseEvents, [], 8000, 'moderate');
+    expect(zooms).toHaveLength(2);
+    // Pre-rolled -500ms before 1200ms -> 700ms
+    expect(zooms[0].startMs).toBe(700);
+    expect(zooms[0].endMs).toBeGreaterThanOrEqual(3100);
+    expect(zooms[1].startMs).toBe(4700);
+  });
+
+  it('holds camera steady inside the 45% deadzone cage and clamps viewport edges cleanly', () => {
+    // Inside cage [0.5 - 0.1125, 0.5 + 0.1125] at 2x zoom (cageSpan = 0.225): goal should not move
+    expect(updateDeadzoneCageGoal(0.5, 0.55, 0.225)).toBe(0.5);
+    // Outside cage: shifts minimally to keep cursor at cage boundary
+    expect(updateDeadzoneCageGoal(0.5, 0.75, 0.225)).toBeCloseTo(0.75 - 0.1125, 4);
+
+    // At 2.0x zoom, half-viewport is 0.25 -> center clamps to [0.25, 0.75]
+    expect(clampViewportCenter(0.05, 2.0)).toBeCloseTo(0.25, 4);
+    expect(clampViewportCenter(0.95, 2.0)).toBeCloseTo(0.75, 4);
+
+    const events: MouseTelemetryEvent[] = [
+      { timeMs: 0, normX: 0.5, normY: 0.5, screenX: 500, screenY: 500, type: 'move', cursor: 'default' },
+      { timeMs: 3000, normX: 0.52, normY: 0.51, screenX: 520, screenY: 510, type: 'move', cursor: 'default' },
+    ];
+    const cursorTrack = buildSmoothedCursorTrack(events, 3000, 'smooth');
+    const camTrack = buildCameraViewTrack(
+      [
+        {
+          id: 'z1',
+          startMs: 200,
+          endMs: 2600,
+          depth: 'deep',
+          scale: 2.4,
+          mode: 'follow-cursor',
+          targetX: 0.5,
+          targetY: 0.5,
+        },
+      ],
+      cursorTrack,
+      3000,
+      true
+    );
+
+    const zoomedFrame = camTrack.viewAt(1500);
+    expect(zoomedFrame.scale).toBeGreaterThan(2.2);
+    // Tiny 2% cursor drift stays inside 45% deadzone cage
+    expect(Math.abs(zoomedFrame.centerX - 0.51)).toBeLessThan(0.03);
+  });
+
+  it('subtracts pause intervals and maps multi-clip trims & variable speeds accurately', () => {
+    const timelineMs = computeTimelineTimeMs(5000, 1000, [
+      { startRawMs: 2000, endRawMs: 3500 }, // 1500ms paused
+    ]);
+    expect(timelineMs).toBe(2500);
+
+    let clips = createDefaultTrimClips(6000);
+    clips = splitClipAtOutputTime(clips, 2000);
+    expect(clips).toHaveLength(2);
+
+    // Double speed on second 4000ms clip -> output duration becomes 2000 + 2000 = 4000ms
+    clips[1] = { ...clips[1], speed: 2 };
+    expect(getTotalOutputDurationMs(clips)).toBe(4000);
+
+    const mapped = mapOutputTimeToSource(3000, clips);
+    expect(mapped.sourceTimeMs).toBe(4000);
+    expect(mapSourceTimeToOutput(4000, clips)).toBe(3000);
+  });
+
+  it('always produces macroblock-safe even output dimensions for H.264/VP9 encoders', () => {
+    const dims = computeOutputDimensions('9:16', '1080p', 1920, 1080);
+    expect(dims.width % 2).toBe(0);
+    expect(dims.height % 2).toBe(0);
+    expect(dims.height).toBe(1920);
+  });
+
+  it('synthesizes valid stereo RIFF WAV audio & waveform peaks and exposes all 6 code snapshot themes', () => {
+    const { blob, peaks } = synthesizeDemoAudioWavBlob(1200, [300, 850]);
+    expect(blob.size).toBeGreaterThan(44);
+    expect(blob.type).toBe('audio/wav');
+    expect(peaks.length).toBe(180);
+    expect(peaks.every((p) => p >= 0 && p <= 1)).toBe(true);
+    expect(Object.keys(CODE_THEMES)).toEqual([
+      'tokyo-night',
+      'catppuccin',
+      'github-dark',
+      'dracula',
+      'nord',
+      'daylight',
+    ]);
+  });
+});

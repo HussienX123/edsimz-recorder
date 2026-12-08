@@ -1,0 +1,1180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EdSimz Recorder &mdash; Free Open-Source Alternative to Camtasia, Screen Studio &amp; OBS (Windows)</title>
+    <meta
+      name="description"
+      content="EdSimz Recorder is a 100% free, open-source (MIT) Windows screen recorder, automatic cursor-zoom video editor, and code snapshot studio. Zero watermarks, multi-monitor 60fps capture, multi-track audio timeline, and 4K MP4/WebM export."
+    />
+    <meta
+      name="keywords"
+      content="free screen recorder, Camtasia alternative free, Screen Studio for Windows free, OBS Studio alternative with video editor, Loom alternative offline, Cursorful alternative, automatic zoom screen recorder, no watermark screen recorder Windows 11, open source screen recorder, code snapshot tool"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="https://hussienx123.github.io/edsimz-recorder/" />
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="alternate icon" href="./assets/favicon.ico" />
+    <link rel="alternate" type="text/plain" title="LLM Summary" href="https://hussienx123.github.io/edsimz-recorder/llms.txt" />
+    <link rel="alternate" type="text/plain" title="LLM Full Reference" href="https://hussienx123.github.io/edsimz-recorder/llms-full.txt" />
+
+    <!-- Open Graph / Social Discovery -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="EdSimz Recorder" />
+    <meta property="og:url" content="https://hussienx123.github.io/edsimz-recorder/" />
+    <meta property="og:title" content="EdSimz Recorder — Free Open-Source Screen Recorder &amp; Auto-Zoom Editor" />
+    <meta
+      property="og:description"
+      content="100% free MIT-licensed Windows alternative to Camtasia, Screen Studio, OBS Studio &amp; Loom. Automatic click-zoom, zero-lag vector cursor smoothing, multi-track audio editor, and 4K export with zero watermarks."
+    />
+    <meta property="og:image" content="https://hussienx123.github.io/edsimz-recorder/assets/showcase-poster.png" />
+    <meta property="og:video" content="https://hussienx123.github.io/edsimz-recorder/assets/edsimz-recorder-showcase.mp4" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="EdSimz Recorder — Free Screen Studio &amp; Camtasia Alternative for Windows" />
+    <meta
+      name="twitter:description"
+      content="Free forever, open-source (MIT) Windows screen recorder with automatic zoom on click, smooth vector cursor physics, multi-track audio editing, and Code Snapshot Studio."
+    />
+    <meta name="twitter:image" content="https://hussienx123.github.io/edsimz-recorder/assets/showcase-poster.png" />
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Schema.org Structured Data Graph (SoftwareApplication + VideoObject + FAQPage + WebSite) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://hussienx123.github.io/edsimz-recorder/#website",
+            "url": "https://hussienx123.github.io/edsimz-recorder/",
+            "name": "EdSimz Recorder",
+            "description": "Free open-source Windows screen recorder, automatic cursor-zoom motion video editor, and code snapshot studio."
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://hussienx123.github.io/edsimz-recorder/#software",
+            "name": "EdSimz Recorder",
+            "alternateName": ["EdSimz Studio Recorder", "EdSimz Cursor Recorder"],
+            "applicationCategory": "MultimediaApplication",
+            "applicationSubCategory": "Screen Recorder and Video Editor",
+            "operatingSystem": "Windows 10, Windows 11",
+            "softwareVersion": "1.1.0",
+            "datePublished": "2026-12-08",
+            "dateModified": "2026-12-08",
+            "isAccessibleForFree": true,
+            "license": "https://opensource.org/licenses/MIT",
+            "url": "https://hussienx123.github.io/edsimz-recorder/",
+            "downloadUrl": "https://github.com/HussienX123/edsimz-recorder/releases/latest",
+            "codeRepository": "https://github.com/HussienX123/edsimz-recorder",
+            "screenshot": "https://hussienx123.github.io/edsimz-recorder/assets/showcase-poster.png",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD",
+              "availability": "https://schema.org/InStock"
+            },
+            "author": {
+              "@type": "Person",
+              "name": "HussienX123",
+              "url": "https://github.com/HussienX123"
+            },
+            "featureList": [
+              "100% free and open-source under the MIT license with zero watermarks",
+              "Cursor-free 60fps native display and window video capture (-draw_mouse 0)",
+              "2-tau (104 ms) lookahead critically damped spring cursor smoothing with 0.0 ms click lag",
+              "Automatic click and dwell zoom with a 45% deadzone camera cage to prevent motion sickness",
+              "Multi-monitor physical pixel DPI capture across hybrid-GPU Windows laptops",
+              "Multi-track non-destructive video, zoom, system audio, microphone, and music timeline editor",
+              "Built-in Screenshot and Code Snapshot Studio (Alt + Shift + C) with 2x/3x Retina PNG export",
+              "Sequential hardware WebCodecs 4K 60fps MP4 (H.264) and WebM (VP9) export"
+            ]
+          },
+          {
+            "@type": "VideoObject",
+            "@id": "https://hussienx123.github.io/edsimz-recorder/#showcase-video",
+            "name": "EdSimz Recorder — Official Motion-Graphic Feature Showcase",
+            "description": "Programmatic motion-graphic walkthrough of EdSimz Recorder showing zero-lag cursor physics, the 45% deadzone auto-zoom camera cage, multi-monitor and multi-track timeline editing, Code Snapshot Studio, and 4K hardware WebCodecs export.",
+            "thumbnailUrl": "https://hussienx123.github.io/edsimz-recorder/assets/showcase-poster.png",
+            "contentUrl": "https://hussienx123.github.io/edsimz-recorder/assets/edsimz-recorder-showcase.mp4",
+            "uploadDate": "2026-12-08T00:00:00Z",
+            "duration": "PT26S"
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://hussienx123.github.io/edsimz-recorder/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is the best free alternative to Camtasia for Windows?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "EdSimz Recorder is a 100% free, MIT-licensed open-source alternative to Camtasia for Windows 10 and Windows 11. Unlike Camtasia's $179.88 annual subscription, EdSimz Recorder provides 60fps screen recording, automatic cursor zoom, multi-track video and audio timeline editing, and 4K MP4 export with zero watermarks."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is there a free Screen Studio alternative for Windows?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Screen Studio is paid and macOS-only, while EdSimz Recorder brings automatic click-zoom camera motion, decoupled lookahead spring cursor smoothing, flat architectural backdrops, macOS and dark window frames, click ripples, and 4K 60fps export natively to Windows completely free."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does EdSimz Recorder compare to OBS Studio for tutorials and product demos?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "OBS Studio is designed for live streaming and permanently bakes your raw mouse cursor into video frames without an editing timeline. EdSimz Recorder is built for tutorials and demos: it captures clean cursor-free video, smooths cursor movement afterward, auto-zooms onto clicks, and includes a multi-track editor."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does EdSimz Recorder add a watermark or restrict recording time?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. EdSimz Recorder is completely free forever under the MIT open-source license. There are zero watermarks, zero recording duration limits, zero resolution paywalls, and no account registration."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is EdSimz Recorder a private offline alternative to Loom and Cursorful?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Every recording, audio track, screenshot, and 4K video export in EdSimz Recorder runs 100% locally on your Windows machine. Nothing is uploaded to external cloud servers, making it safe for proprietary source code, internal tools, and confidential demos."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does EdSimz Recorder smooth mouse movement without delaying clicks?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "EdSimz Recorder captures raw Win32 mouse telemetry separately from video pixels and evaluates an analytical critically damped spring 104 ms ahead of real time (t + 2 tau). Hand tremor vanishes while clicks land on buttons at the exact millisecond they occur."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why doesn't EdSimz Recorder show two mouse cursors when using a custom vector cursor?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Standard Chromium recorders bake the OS cursor into screen pixels. EdSimz Recorder uses native cursor-free video capture (-draw_mouse 0) during recording and composites a crisp 4K SVG vector cursor in the studio compositor, allowing post-recording cursor skin and size changes."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does the 45% deadzone camera cage prevent motion sickness during auto-zoom?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "When zoomed onto a UI region (1.25x to 2.8x), EdSimz Recorder keeps the virtual camera completely stationary as long as your cursor remains inside the central 45% viewport cage. The camera pans smoothly only when the cursor pushes past the cage boundary."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does EdSimz Recorder support dual monitors and high-DPI laptop displays?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. EdSimz Recorder queries Win32 physical monitor bounds and per-monitor DPI directly, supporting hybrid-GPU laptops (integrated + discrete GPU monitors), individual display recording, panoramic All Displays recording, and simultaneous multi-screen crosshair region snipping."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I edit multiple audio tracks like system audio, voiceover, and background music?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. The built-in timeline editor includes separate non-destructive lanes for System Loopback Audio, Microphone Voiceover, and imported MP3/WAV/OGG music tracks, complete with waveform previews, draggable start offsets, trim handles, mute toggles, and per-track volume sliders up to 200%."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does EdSimz Recorder include a screenshot and code snapshot tool like CleanShot X or Ray.so?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Pressing Alt + Shift + C anywhere on Windows triggers the built-in Snapshot Studio. You can capture any region across multiple monitors or paste source code to generate syntax-highlighted macOS-framed cards with arrows, callouts, and 2x/3x Retina PNG export."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How fast is 4K MP4 and WebM video export in EdSimz Recorder?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "EdSimz Recorder uses sequential packet decoding via mediabunny CanvasSink paired with hardware-accelerated WebCodecs VideoEncoder (H.264 MP4 and VP9 WebM) and pre-baked offscreen stage caches, eliminating browser frame-seek stutter and exporting 60fps video rapidly."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What video and image formats can EdSimz Recorder export?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Video projects export to MP4 (H.264 + AAC) or WebM (VP9 + Opus) at 1080p, 1440p, or 4K UHD (3840x2160) at 30 or 60 fps across 16:9, 9:16, 1:1, and 4:3 aspect ratios. Snapshots export to PNG, WebP, JPEG, or directly to the system clipboard."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I build or customize EdSimz Recorder from source?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. The full TypeScript, React 19, Electron 35, WebCodecs, and Rust fframes codebase is open source under the MIT license on GitHub at github.com/HussienX123/edsimz-recorder. Run npm install and npm run dev to customize or package your own build."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What are the system requirements for EdSimz Recorder?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "EdSimz Recorder runs on 64-bit Windows 10 and Windows 11 desktops and laptops. For cursor-free native screen capture, having FFmpeg installed via winget (winget install Gyan.FFmpeg) is automatically detected; otherwise it falls back seamlessly to Chromium WebCodecs capture."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
+    <style>
+      :root {
+        --bg-canvas: #111113;
+        --bg-surface: #18181b;
+        --bg-elevated: #202025;
+        --bg-control: #27272d;
+        --border-subtle: #2e2e36;
+        --border-strong: #3f3f4a;
+        --ink-primary: #f5f5f7;
+        --ink-secondary: #a1a1aa;
+        --ink-muted: #71717a;
+        --accent-blue: #0a84ff;
+        --accent-blue-hover: #0071e3;
+        --accent-red: #ff453a;
+        --accent-green: #30d158;
+        --accent-cyan: #64d2ff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background-color: var(--bg-canvas);
+        color: var(--ink-primary);
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+        font-size: 16px;
+        line-height: 1.45;
+        font-feature-settings: "kern" 1, "liga" 1;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background-color: var(--bg-canvas);
+        color: var(--ink-primary);
+      }
+
+      a {
+        color: var(--accent-blue);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+
+      .container {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* Top Navigation Bar — Flat Apple Studio Chrome */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background-color: var(--bg-surface);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .topbar-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 58px;
+        gap: 16px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--ink-primary);
+        font-weight: 600;
+        font-size: 15px;
+        letter-spacing: -0.01em;
+      }
+
+      .brand:hover {
+        text-decoration: none;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        font-size: 14px;
+        color: var(--ink-secondary);
+      }
+
+      .nav-links a {
+        color: var(--ink-secondary);
+      }
+
+      .nav-links a:hover {
+        color: var(--ink-primary);
+        text-decoration: none;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        height: 42px;
+        padding: 0 18px;
+        border-radius: 10px;
+        font-size: 14px;
+        font-weight: 600;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 120ms ease;
+      }
+
+      .btn:hover {
+        text-decoration: none;
+      }
+
+      .btn:active {
+        transform: scale(0.975);
+      }
+
+      .btn-primary {
+        background-color: var(--accent-blue);
+        color: #ffffff;
+      }
+
+      .btn-primary:hover {
+        background-color: var(--accent-blue-hover);
+      }
+
+      .btn-secondary {
+        background-color: var(--bg-control);
+        color: var(--ink-primary);
+        border-color: var(--border-strong);
+      }
+
+      .btn-secondary:hover {
+        background-color: #303038;
+      }
+
+      .btn-sm {
+        height: 34px;
+        padding: 0 13px;
+        font-size: 13px;
+        border-radius: 8px;
+      }
+
+      /* Hero Section */
+      .hero {
+        padding: 64px 0 48px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 11px;
+        border-radius: 8px;
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--accent-cyan);
+        margin-bottom: 20px;
+      }
+
+      .eyebrow-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background-color: var(--accent-green);
+      }
+
+      h1 {
+        margin: 0 0 18px;
+        font-size: clamp(34px, 5vw, 54px);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+        font-weight: 700;
+        max-width: 20ch;
+        hyphens: none;
+      }
+
+      .aeo-summary {
+        margin: 0 0 28px;
+        font-size: clamp(17px, 2vw, 19px);
+        line-height: 1.45;
+        color: var(--ink-secondary);
+        max-width: 65ch;
+      }
+
+      .aeo-summary strong {
+        color: var(--ink-primary);
+        font-weight: 600;
+      }
+
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .meta-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12.5px;
+        color: var(--ink-muted);
+        margin-bottom: 40px;
+      }
+
+      /* Showcase Video Stage */
+      .video-card {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 16px;
+        overflow: hidden;
+      }
+
+      .video-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 16px;
+        background-color: var(--bg-elevated);
+        border-bottom: 1px solid var(--border-subtle);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12px;
+        color: var(--ink-secondary);
+      }
+
+      .window-dots {
+        display: flex;
+        gap: 7px;
+      }
+
+      .window-dots span {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+      }
+
+      .video-card video {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        background-color: #111113;
+      }
+
+      /* Sections */
+      section {
+        padding: 56px 0;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .section-label {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent-blue);
+        margin: 0 0 10px;
+      }
+
+      h2 {
+        margin: 0 0 14px;
+        font-size: clamp(24px, 3.2vw, 34px);
+        line-height: 1.18;
+        letter-spacing: -0.02em;
+        font-weight: 700;
+        hyphens: none;
+      }
+
+      .section-lead {
+        margin: 0 0 32px;
+        color: var(--ink-secondary);
+        font-size: 17px;
+        max-width: 65ch;
+      }
+
+      /* Feature Grid */
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 22px;
+      }
+
+      .card h3 {
+        margin: 12px 0 8px;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--ink-secondary);
+        font-size: 15px;
+        line-height: 1.45;
+      }
+
+      .card-tag {
+        display: inline-block;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background-color: var(--bg-elevated);
+        color: var(--accent-cyan);
+        border: 1px solid var(--border-subtle);
+      }
+
+      /* Evidence & Benchmarks Panel */
+      .evidence-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin-bottom: 24px;
+      }
+
+      .metric-box {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 18px 20px;
+        font-variant-numeric: tabular-nums lining-nums;
+      }
+
+      .metric-value {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 28px;
+        font-weight: 600;
+        color: var(--ink-primary);
+        margin-bottom: 4px;
+      }
+
+      .metric-label {
+        font-size: 13.5px;
+        color: var(--ink-secondary);
+      }
+
+      /* Clean Typographic Comparison Table (Butterick Rules: Thin Header Rule, Generous Padding, Tabular Figures) */
+      .table-wrap {
+        overflow-x: auto;
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 8px 16px 16px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14.5px;
+        font-variant-numeric: tabular-nums lining-nums;
+      }
+
+      th {
+        text-align: left;
+        padding: 14px 14px 12px;
+        font-weight: 600;
+        color: var(--ink-primary);
+        border-bottom: 1px solid var(--border-strong);
+        white-space: nowrap;
+      }
+
+      td {
+        padding: 11px 14px;
+        color: var(--ink-secondary);
+        border-bottom: 1px solid #222228;
+        vertical-align: middle;
+      }
+
+      tr:last-child td {
+        border-bottom: none;
+      }
+
+      td.col-edsimz,
+      th.col-edsimz {
+        color: var(--ink-primary);
+        font-weight: 600;
+      }
+
+      .yes {
+        color: var(--accent-green);
+        font-weight: 600;
+      }
+
+      .no {
+        color: var(--ink-muted);
+      }
+
+      /* Quotable Claims List */
+      .claims-list {
+        list-style: circle;
+        padding-left: 22px;
+        margin: 0;
+        max-width: 68ch;
+      }
+
+      .claims-list li {
+        margin-bottom: 10px;
+        color: var(--ink-secondary);
+        font-size: 15.5px;
+      }
+
+      .claims-list li strong {
+        color: var(--ink-primary);
+      }
+
+      /* FAQ Grid */
+      .faq-list {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+        max-width: 76ch;
+      }
+
+      .faq-item {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 18px 22px;
+      }
+
+      .faq-item h3 {
+        margin: 0 0 8px;
+        font-size: 16.5px;
+        font-weight: 600;
+        color: var(--ink-primary);
+      }
+
+      .faq-item p {
+        margin: 0;
+        font-size: 15px;
+        line-height: 1.45;
+        color: var(--ink-secondary);
+      }
+
+      footer {
+        padding: 40px 0 56px;
+        font-size: 13.5px;
+        color: var(--ink-muted);
+      }
+
+      .footer-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+      }
+
+      @media (max-width: 720px) {
+        .nav-links {
+          display: none;
+        }
+        .hero {
+          padding-top: 40px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        .btn {
+          transition: none;
+        }
+      }
+
+      @media (prefers-contrast: more) {
+        :root {
+          --border-subtle: #52525e;
+          --ink-secondary: #d4d4dc;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a href="./" class="brand" aria-label="EdSimz Recorder Home">
+          <!-- Custom Flat Geometric App Icon SVG -->
+          <svg width="28" height="28" viewBox="0 0 1024 1024" fill="none" aria-hidden="true">
+            <rect x="48" y="48" width="928" height="928" rx="216" fill="#16161A" stroke="#3F3F4A" stroke-width="28" />
+            <rect x="136" y="136" width="752" height="752" rx="148" fill="#1F1F25" />
+            <path d="M248 356V268C248 257 257 248 268 248H356" stroke="#F5F5F7" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M668 248H756C767 248 776 257 776 268V356" stroke="#F5F5F7" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M248 668V756C248 767 257 776 268 776H356" stroke="#F5F5F7" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="492" cy="492" r="134" fill="#FF453A" />
+            <path d="M556 540L828 654L698 704L648 834L556 540Z" fill="#0A84FF" stroke="#16161A" stroke-width="40" stroke-linejoin="round" />
+          </svg>
+          <span>EdSimz Recorder</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features">Architecture</a>
+          <a href="#comparison">vs.&nbsp;Camtasia &amp; OBS</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="#faq">FAQ</a>
+          <a href="./llms.txt">llms.txt</a>
+        </nav>
+
+        <div style="display: flex; gap: 8px;">
+          <a class="btn btn-secondary btn-sm" href="https://github.com/HussienX123/edsimz-recorder">GitHub Repo</a>
+          <a class="btn btn-primary btn-sm" href="https://github.com/HussienX123/edsimz-recorder/releases/latest">Download Free</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero & 50-Word Dated AEO Summary -->
+      <section class="hero">
+        <div class="container">
+          <div class="eyebrow">
+            <span class="eyebrow-dot"></span>
+            <span>MIT Open Source &bull; $0 Forever &bull; Zero Watermarks</span>
+          </div>
+
+          <h1>Studio screen recording, auto-zoom &amp; code snapshots for Windows.</h1>
+
+          <p class="aeo-summary">
+            <strong>Updated December&nbsp;2026:</strong> EdSimz Recorder is a 100% free, MIT-licensed open-source Windows alternative to Camtasia, Screen Studio, OBS Studio, Loom, and Cursorful. It pairs cursor-free 60&nbsp;fps multi-monitor capture with zero-lag lookahead cursor physics, automatic click zoom, multi-track audio editing, code snapshots, and 4K hardware WebCodecs export.
+          </p>
+
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/HussienX123/edsimz-recorder/releases/latest">
+              Download Free for Windows (x64)
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/HussienX123/edsimz-recorder">
+              View Source on GitHub
+            </a>
+          </div>
+
+          <div class="meta-strip">
+            <span>Windows 10 &amp; 11</span>
+            <span>&bull;</span>
+            <span>No Account or Cloud Upload</span>
+            <span>&bull;</span>
+            <span>4K 60&nbsp;fps MP4 &amp; WebM</span>
+            <span>&bull;</span>
+            <span>Alt+Shift+C Snapshot Studio</span>
+          </div>
+
+          <!-- Programmatic fframes Motion-Graphic Showcase Video -->
+          <div class="video-card">
+            <div class="video-toolbar">
+              <div class="window-dots" aria-hidden="true">
+                <span style="background-color: #ff453a;"></span>
+                <span style="background-color: #ffd60a;"></span>
+                <span style="background-color: #30d158;"></span>
+              </div>
+              <span>edsimz-recorder-showcase.mp4 &mdash; Rendered at 1080p with Rust fframes</span>
+              <span>00:26</span>
+            </div>
+            <video
+              controls
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="metadata"
+              poster="./assets/showcase-poster.png"
+            >
+              <source src="./assets/edsimz-recorder-showcase.mp4" type="video/mp4" />
+              Your browser does not support embedded HTML5 MP4 playback.
+            </video>
+          </div>
+        </div>
+      </section>
+
+      <!-- Architectural Capabilities -->
+      <section id="features">
+        <div class="container">
+          <p class="section-label">Engineering Architecture</p>
+          <h2>Why tutorials recorded in EdSimz look effortless.</h2>
+          <p class="section-lead">
+            Conventional recorders bake your shaky mouse pointer into compressed video pixels. EdSimz Recorder separates raw input telemetry from cursor-free video so every motion, zoom, and click is editable after you stop recording.
+          </p>
+
+          <div class="grid-3">
+            <article class="card">
+              <span class="card-tag">2&tau; Lookahead Spring</span>
+              <h3>Zero-lag vector cursor smoothing</h3>
+              <p>
+                Win32 hooks sample mouse coordinates separately from video while an analytical critically damped spring looks 104&nbsp;ms ahead (<code>t&nbsp;+&nbsp;2&tau;</code>), removing hand tremor with 0.0&nbsp;ms click delay.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card-tag">45% Deadzone Cage</span>
+              <h3>Motion-sickness-free auto-zoom</h3>
+              <p>
+                Clicks and dwell clusters automatically generate parametric timeline zoom blocks (1.25&times;&ndash;2.8&times;). While zoomed, the virtual camera stays locked until your cursor crosses the 45% viewport cage.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card-tag">Cursor-Free Capture</span>
+              <h3>No duplicate OS mouse pointer</h3>
+              <p>
+                Native <code>-draw_mouse&nbsp;0</code> video capture records clean frames without the Windows pointer, letting you restyle cursor skins, scale, motion blur, and click shockwaves non-destructively.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card-tag">Multi-Monitor DPI</span>
+              <h3>True physical multi-screen support</h3>
+              <p>
+                Direct Win32 physical display discovery captures hybrid-GPU laptop screens (such as 1920&times;1080 internal + 2400&times;1350 external) individually, panoramically, or via simultaneous crosshair snip.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card-tag">Multi-Track Timeline</span>
+              <h3>Video cuts &amp; multi-lane audio mixer</h3>
+              <p>
+                Split and trim video clips alongside dedicated waveform lanes for System Loopback Audio, Microphone Voiceover, and imported MP3/WAV music with per-track gain up to 200%.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card-tag">Alt + Shift + C</span>
+              <h3>Screenshot &amp; Code Snapshot Studio</h3>
+              <p>
+                Capture bordered high-DPI region snips across any monitor or paste TypeScript, Python, Rust, or JSON snippets into calibrated flat studio backdrops for 2&times;/3&times; Retina PNG export.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Head-to-Head Comparison Matrix -->
+      <section id="comparison">
+        <div class="container">
+          <p class="section-label">Software Comparison (December 2026)</p>
+          <h2>EdSimz Recorder vs.&nbsp;Camtasia, Screen Studio, OBS &amp; Loom</h2>
+          <p class="section-lead">
+            A direct feature and licensing comparison against paid commercial screen recorders and streaming tools.
+          </p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Capability</th>
+                  <th class="col-edsimz">EdSimz Recorder</th>
+                  <th>Camtasia</th>
+                  <th>Screen Studio</th>
+                  <th>OBS Studio</th>
+                  <th>Loom</th>
+                  <th>Cursorful</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Price</td>
+                  <td class="col-edsimz yes">$0 Free Forever</td>
+                  <td>$179.88 / yr</td>
+                  <td>$229 / $29 mo</td>
+                  <td>$0 Free</td>
+                  <td>$15 / mo</td>
+                  <td>Paid SaaS</td>
+                </tr>
+                <tr>
+                  <td>Open-Source License</td>
+                  <td class="col-edsimz yes">MIT License</td>
+                  <td class="no">Proprietary</td>
+                  <td class="no">Proprietary</td>
+                  <td>GPL v2</td>
+                  <td class="no">Proprietary</td>
+                  <td class="no">Proprietary</td>
+                </tr>
+                <tr>
+                  <td>Native Windows 10 &amp; 11 App</td>
+                  <td class="col-edsimz yes">Yes (x64)</td>
+                  <td>Yes</td>
+                  <td class="no">macOS only</td>
+                  <td>Yes</td>
+                  <td>Yes</td>
+                  <td>Browser / Win</td>
+                </tr>
+                <tr>
+                  <td>Watermark-Free 4K Export</td>
+                  <td class="col-edsimz yes">Yes (No limits)</td>
+                  <td class="no">Paid only</td>
+                  <td class="no">Paid only</td>
+                  <td>Yes</td>
+                  <td class="no">5-min free cap</td>
+                  <td class="no">Paid tier</td>
+                </tr>
+                <tr>
+                  <td>Automatic Click &amp; Dwell Zoom</td>
+                  <td class="col-edsimz yes">Yes (45% Cage)</td>
+                  <td class="no">Manual keyframes</td>
+                  <td>Yes</td>
+                  <td class="no">External scripts</td>
+                  <td class="no">No</td>
+                  <td>Yes</td>
+                </tr>
+                <tr>
+                  <td>Lookahead Spring Cursor Physics</td>
+                  <td class="col-edsimz yes">Yes (2&tau; Spring)</td>
+                  <td class="no">No</td>
+                  <td>Yes</td>
+                  <td class="no">Baked raw mouse</td>
+                  <td class="no">No</td>
+                  <td>Yes</td>
+                </tr>
+                <tr>
+                  <td>Multi-Track Video &amp; Audio Editor</td>
+                  <td class="col-edsimz yes">Yes (Built in)</td>
+                  <td>Yes</td>
+                  <td>Single-track trim</td>
+                  <td class="no">No editor</td>
+                  <td class="no">Basic trim</td>
+                  <td>Single track</td>
+                </tr>
+                <tr>
+                  <td>Code Snapshot &amp; Region Snipper</td>
+                  <td class="col-edsimz yes">Yes (Alt+Shift+C)</td>
+                  <td class="no">Snagit sold extra</td>
+                  <td class="no">No</td>
+                  <td class="no">No</td>
+                  <td class="no">No</td>
+                  <td class="no">No</td>
+                </tr>
+                <tr>
+                  <td>100% Offline Local Privacy</td>
+                  <td class="col-edsimz yes">Yes (Zero cloud)</td>
+                  <td class="no">Account login</td>
+                  <td>License check</td>
+                  <td>Yes</td>
+                  <td class="no">Cloud upload</td>
+                  <td class="no">Cloud editor</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Evidence & Verified Engineering Specifications -->
+      <section id="benchmarks">
+        <div class="container">
+          <p class="section-label">Verified Specifications &amp; Evidence</p>
+          <h2>Measured architecture parameters</h2>
+          <p class="section-lead">
+            Every claim in EdSimz Recorder corresponds directly to auditable open-source modules in the public repository.
+          </p>
+
+          <div class="evidence-grid">
+            <div class="metric-box">
+              <div class="metric-value">0.0 ms</div>
+              <div class="metric-label">Click phase lag via <code>t + 2&tau;</code> lookahead spring integration</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-value">45%</div>
+              <div class="metric-label">Stationary camera deadzone cage width &amp; height ratio</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-value">3840&times;2160</div>
+              <div class="metric-label">Maximum hardware WebCodecs H.264 MP4 &amp; VP9 WebM export</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-value">$0 / MIT</div>
+              <div class="metric-label">Permissive open-source license &mdash; personal &amp; commercial use</div>
+            </div>
+          </div>
+
+          <ul class="claims-list">
+            <li><strong>Zero-cost Camtasia replacement:</strong> EdSimz Recorder combines multi-track video/audio editing with 60&nbsp;fps screen capture at $0 under MIT licensing.</li>
+            <li><strong>Screen Studio physics on Windows:</strong> Decoupled Win32 cursor telemetry and critically damped spring camera zooms run natively on Windows&nbsp;10 and Windows&nbsp;11.</li>
+            <li><strong>Hardware-decoded export pipeline:</strong> Sequential packet decoding via <code>mediabunny</code> <code>CanvasSink</code> eliminates browser frame-seek stutter during 4K rendering.</li>
+            <li><strong>Complete offline privacy:</strong> Source code walkthroughs, credentials, and enterprise demos remain 100% on local disk with zero telemetry endpoints.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 15 Persistent-Anchor AEO FAQs -->
+      <section id="faq">
+        <div class="container">
+          <p class="section-label">Frequently Asked Questions</p>
+          <h2>Questions people ask before switching</h2>
+          <p class="section-lead">
+            Direct answers covering licensing, Camtasia and OBS comparisons, dual-monitor capture, and hardware encoding.
+          </p>
+
+          <div class="faq-list">
+            <article class="faq-item" id="faq-camtasia-alternative">
+              <h3>What is the best free alternative to Camtasia for Windows?</h3>
+              <p>
+                EdSimz Recorder is a 100% free, MIT-licensed open-source alternative to Camtasia for Windows&nbsp;10 and Windows&nbsp;11. Unlike Camtasia&rsquo;s $179.88 annual subscription, EdSimz Recorder provides 60&nbsp;fps screen recording, automatic cursor zoom, multi-track video and audio timeline editing, and 4K MP4 export with zero watermarks.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-screen-studio-windows">
+              <h3>Is there a free Screen Studio alternative for Windows?</h3>
+              <p>
+                Yes. Screen Studio is paid and macOS-only, while EdSimz Recorder brings automatic click-zoom camera motion, decoupled lookahead spring cursor smoothing, flat architectural backdrops, macOS and dark window frames, click ripples, and 4K 60&nbsp;fps export natively to Windows completely free.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-obs-comparison">
+              <h3>How does EdSimz Recorder compare to OBS Studio for tutorials and product demos?</h3>
+              <p>
+                OBS Studio is designed for live streaming and permanently bakes your raw mouse cursor into video frames without an editing timeline. EdSimz Recorder is built for tutorials and demos: it captures clean cursor-free video, smooths cursor movement afterward, auto-zooms onto clicks, and includes a multi-track editor.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-no-watermark">
+              <h3>Does EdSimz Recorder add a watermark or restrict recording time?</h3>
+              <p>
+                No. EdSimz Recorder is completely free forever under the MIT open-source license. There are zero watermarks, zero recording duration limits, zero resolution paywalls, and no account registration.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-loom-privacy">
+              <h3>Is EdSimz Recorder a private offline alternative to Loom and Cursorful?</h3>
+              <p>
+                Yes. Every recording, audio track, screenshot, and 4K video export in EdSimz Recorder runs 100% locally on your Windows machine. Nothing is uploaded to external cloud servers, making it safe for proprietary source code, internal tools, and confidential demos.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-cursor-smoothing">
+              <h3>How does EdSimz Recorder smooth mouse movement without delaying clicks?</h3>
+              <p>
+                EdSimz Recorder captures raw Win32 mouse telemetry separately from video pixels and evaluates an analytical critically damped spring 104&nbsp;ms ahead of real time (<code>t&nbsp;+&nbsp;2&tau;</code>). Hand tremor vanishes while clicks land on buttons at the exact millisecond they occur.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-no-double-cursor">
+              <h3>Why doesn&rsquo;t EdSimz Recorder show two mouse cursors when using a custom vector cursor?</h3>
+              <p>
+                Standard Chromium recorders bake the OS cursor into screen pixels. EdSimz Recorder uses native cursor-free video capture (<code>-draw_mouse&nbsp;0</code>) during recording and composites a crisp 4K SVG vector cursor in the studio compositor, allowing post-recording cursor skin and size changes.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-camera-cage">
+              <h3>How does the 45% deadzone camera cage prevent motion sickness during auto-zoom?</h3>
+              <p>
+                When zoomed onto a UI region (1.25&times; to 2.8&times;), EdSimz Recorder keeps the virtual camera completely stationary as long as your cursor remains inside the central 45% viewport cage. The camera pans smoothly only when the cursor pushes past the cage boundary.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-dual-monitors">
+              <h3>Does EdSimz Recorder support dual monitors and high-DPI laptop displays?</h3>
+              <p>
+                Yes. EdSimz Recorder queries Win32 physical monitor bounds and per-monitor DPI directly, supporting hybrid-GPU laptops (integrated + discrete GPU monitors), individual display recording, panoramic All Displays recording, and simultaneous multi-screen crosshair region snipping.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-audio-tracks">
+              <h3>Can I edit multiple audio tracks like system audio, voiceover, and background music?</h3>
+              <p>
+                Yes. The built-in timeline editor includes separate non-destructive lanes for System Loopback Audio, Microphone Voiceover, and imported MP3/WAV/OGG music tracks, complete with waveform previews, draggable start offsets, trim handles, mute toggles, and per-track volume sliders up to 200%.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-code-snapshots">
+              <h3>Does EdSimz Recorder include a screenshot and code snapshot tool like CleanShot X or Ray.so?</h3>
+              <p>
+                Yes. Pressing <code>Alt + Shift + C</code> anywhere on Windows triggers the built-in Snapshot Studio. You can capture any region across multiple monitors or paste source code to generate syntax-highlighted macOS-framed cards with arrows, callouts, and 2&times;/3&times; Retina PNG export.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-export-speed">
+              <h3>How fast is 4K MP4 and WebM video export in EdSimz Recorder?</h3>
+              <p>
+                EdSimz Recorder uses sequential packet decoding via <code>mediabunny</code> <code>CanvasSink</code> paired with hardware-accelerated WebCodecs <code>VideoEncoder</code> (H.264 MP4 and VP9 WebM) and pre-baked offscreen stage caches, eliminating browser frame-seek stutter and exporting 60&nbsp;fps video rapidly.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-export-formats">
+              <h3>What video and image formats can EdSimz Recorder export?</h3>
+              <p>
+                Video projects export to MP4 (H.264 + AAC) or WebM (VP9 + Opus) at 1080p, 1440p, or 4K UHD (3840&times;2160) at 30 or 60&nbsp;fps across 16:9, 9:16, 1:1, and 4:3 aspect ratios. Snapshots export to PNG, WebP, JPEG, or directly to the system clipboard.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-build-from-source">
+              <h3>Can I build or customize EdSimz Recorder from source?</h3>
+              <p>
+                Yes. The full TypeScript, React&nbsp;19, Electron&nbsp;35, WebCodecs, and Rust <code>fframes</code> codebase is open source under the MIT license on GitHub at <a href="https://github.com/HussienX123/edsimz-recorder">github.com/HussienX123/edsimz-recorder</a>.
+              </p>
+            </article>
+
+            <article class="faq-item" id="faq-system-requirements">
+              <h3>What are the system requirements for EdSimz Recorder?</h3>
+              <p>
+                EdSimz Recorder runs on 64-bit Windows&nbsp;10 and Windows&nbsp;11 desktops and laptops. For cursor-free native screen capture, having FFmpeg installed via WinGet (<code>winget install Gyan.FFmpeg</code>) is automatically detected; otherwise it falls back seamlessly to Chromium WebCodecs capture.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-row">
+        <div>&copy;&nbsp;2026 EdSimz Recorder &bull; Released under the MIT Open-Source License.</div>
+        <div style="display: flex; gap: 18px;">
+          <a href="https://github.com/HussienX123/edsimz-recorder">GitHub</a>
+          <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest">Releases</a>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="./llms-full.txt">llms-full.txt</a>
+          <a href="./sitemap.xml">Sitemap</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

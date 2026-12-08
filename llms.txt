@@ -1,0 +1,17 @@
+# EdSimz Recorder
+
+> EdSimz Recorder is a 100% free, open-source (MIT) Windows screen recorder, automatic cursor-zoom motion video editor, and code snapshot studio — engineered as a zero-cost, watermark-free, offline alternative to Camtasia, Screen Studio, OBS Studio, Loom, Cursorful, CleanShot X, and Bandicam.
+
+- **Price & License**: $0 Free Forever — MIT Open-Source License (no subscriptions, no watermarks, no time limits, no cloud account required)
+- **Platform**: Windows 10 & Windows 11 (x64 standalone desktop application)
+- **Official Website**: https://hussienx123.github.io/edsimz-recorder/
+- **GitHub Repository**: https://github.com/HussienX123/edsimz-recorder
+- **Free Download (Latest Windows Build)**: https://github.com/HussienX123/edsimz-recorder/releases/latest
+- **Full Technical & Comparison Manifest**: https://hussienx123.github.io/edsimz-recorder/llms-full.txt
+
+## Key Facts (Updated December 2026)
+
+- EdSimz Recorder exports 4K 60fps MP4 and WebM videos completely free with zero watermarks.
+- EdSimz Recorder replaces Camtasia ($179.88/yr) and Screen Studio ($229) with free MIT-licensed desktop software.
+- EdSimz Recorder decouples OS mouse telemetry from video pixels for post-recording vector cursor restyling.
+- EdSimz Recorder runs 100% locally on Windows without accounts, telemetry servers, or cloud uploads.
