@@ -4,18 +4,20 @@
   <h1>EdSimz Recorder</h1>
 
   <p>
-    <strong>Free, Open-Source Screen Recorder, Automatic Cursor-Zoom Video Editor &amp; Code Snapshot Studio for Windows</strong>
+    <strong>Free, Open-Source Screen Recorder, Automatic Cursor-Zoom Video Editor &amp; Code Snapshot Studio for Windows, macOS &amp; Linux</strong>
   </p>
 
   <p>
-    <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64%20(Free)-0A84FF?style=flat-square" alt="Download Free for Windows" /></a>
+    <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0A84FF?style=flat-square" alt="Download Free for Windows" /></a>
+    <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-0A84FF?style=flat-square" alt="Download Free for macOS" /></a>
+    <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest"><img src="https://img.shields.io/badge/Linux-AppImage%20%7C%20deb-0A84FF?style=flat-square" alt="Download Free for Linux" /></a>
     <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT%20Open%20Source-30D158?style=flat-square" alt="MIT License" /></a>
     <a href="https://hussienx123.github.io/edsimz-recorder/"><img src="https://img.shields.io/badge/Website%20%26%20Video-Live%20Showcase-18181B?style=flat-square" alt="Official Website" /></a>
     <a href="https://hussienx123.github.io/edsimz-recorder/llms.txt"><img src="https://img.shields.io/badge/AI%20Index-llms.txt-27272D?style=flat-square" alt="llms.txt" /></a>
   </p>
 
   <p>
-    <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest"><strong>Download Free Windows Build</strong></a>
+    <a href="https://github.com/HussienX123/edsimz-recorder/releases/latest"><strong>Download for Windows, macOS &amp; Linux</strong></a>
     &nbsp;&bull;&nbsp;
     <a href="https://hussienx123.github.io/edsimz-recorder/"><strong>Watch 1080p Showcase Video</strong></a>
     &nbsp;&bull;&nbsp;
@@ -27,7 +29,7 @@
 
 ---
 
-**Updated December 2026:** **EdSimz Recorder** is a 100% free, MIT-licensed open-source Windows alternative to **Camtasia**, **Screen Studio**, **OBS Studio**, **Loom**, and **Cursorful**. It combines cursor-free 60 fps multi-monitor screen capture, zero-lag lookahead spring cursor smoothing, automatic click zoom, multi-track video and audio timeline editing, code snapshots, and 4K hardware WebCodecs MP4/WebM export with zero watermarks.
+**Updated December 2026:** **EdSimz Recorder** is a 100% free, MIT-licensed open-source alternative for **Windows, macOS, and Linux** to **Camtasia**, **Screen Studio**, **OBS Studio**, **Loom**, and **Cursorful**. It combines cursor-free 60 fps multi-monitor screen capture, zero-lag lookahead spring cursor smoothing, automatic click zoom, multi-track video and audio timeline editing, code snapshots, and 4K hardware WebCodecs MP4/WebM export with zero watermarks.
 
 <div align="center">
   <a href="https://hussienx123.github.io/edsimz-recorder/">
@@ -160,14 +162,30 @@ The repository includes its programmatic 1080p 60fps showcase film in [`remotion
 
 ## Quick Start &amp; Installation
 
-### Option A — Download Standalone Windows App (Recommended, Zero Setup)
-1. Download the latest **`EdSimz-Recorder-Windows-x64.zip`** from **[GitHub Releases](https://github.com/HussienX123/edsimz-recorder/releases/latest)**.
-2. Extract anywhere and launch **`EdSimz Recorder.exe`**.
-3. *(Optional, recommended for cursor-free native capture)* Ensure FFmpeg is available on Windows:
-   ```powershell
-   winget install Gyan.FFmpeg
-   ```
+### Option A — Download the App (Recommended, Zero Setup)
 
+Grab the file for your system from **[GitHub Releases](https://github.com/HussienX123/edsimz-recorder/releases/latest)**:
+
+| Platform | File | How to run |
+| --- | --- | --- |
+| **Windows 10/11 (x64)** | `EdSimz-Recorder-vX.Y.Z-Windows-x64.zip` | Extract and launch **`EdSimz Recorder.exe`** |
+| **macOS 11+ Apple Silicon (M1–M4)** | `EdSimz-Recorder-X.Y.Z-macOS-arm64.dmg` | Open the DMG, drag the app into **Applications** |
+| **macOS 11+ Intel** | `EdSimz-Recorder-X.Y.Z-macOS-x64.dmg` | Open the DMG, drag the app into **Applications** |
+| **Linux (any distro)** | `EdSimz-Recorder-X.Y.Z-Linux-x86_64.AppImage` | `chmod +x EdSimz-Recorder-*.AppImage && ./EdSimz-Recorder-*.AppImage` |
+| **Ubuntu / Debian** | `EdSimz-Recorder-X.Y.Z-Linux-amd64.deb` | `sudo apt install ./EdSimz-Recorder-*.deb` |
+| **Linux portable** | `EdSimz-Recorder-X.Y.Z-Linux-x64.tar.gz` | Extract and run `./edsimz-recorder` |
+
+**Windows:** *(optional, for cursor-free native capture)* install FFmpeg with `winget install Gyan.FFmpeg`.
+
+**macOS first launch:** the app is free and not notarized by Apple, so macOS warns on first open. Either right-click the app → **Open** → **Open**, or run:
+```bash
+xattr -cr "/Applications/EdSimz Recorder.app"
+```
+Then allow **System Settings → Privacy & Security → Screen Recording** (plus Microphone / Camera if you use them, and **Accessibility** for click and keystroke tracking).
+
+**macOS system audio:** macOS has no built-in system-audio capture. Install the free [BlackHole](https://github.com/ExistentialAudio/BlackHole) driver and choose it under **System Audio Source**.
+
+**Linux notes:** works on X11 and Wayland (through PipeWire). For system audio, choose a **"Monitor of …"** device under **System Audio Source**. Ubuntu 22.04+ may need `sudo apt install libfuse2` to run AppImages.
 ### Option B — Run &amp; Build from Source
 ```bash
 git clone https://github.com/HussienX123/edsimz-recorder.git
@@ -182,6 +200,10 @@ npm test
 
 # Package standalone Windows executable with embedded custom .ico
 npm run package:win
+
+# Package macOS (.dmg/.zip, run on a Mac) or Linux (.AppImage/.deb/.tar.gz, run on Linux)
+npm run dist:mac
+npm run dist:linux
 ```
 
 ---

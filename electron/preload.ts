@@ -46,6 +46,7 @@ export interface NativeScreenshotResult {
 
 const edsimzBridge = {
   isElectron: true,
+  platform: process.platform as 'win32' | 'darwin' | 'linux' | string,
 
   listFastDisplaySources: (): Promise<CaptureSourceInfo[]> =>
     ipcRenderer.invoke('sources:listFast'),

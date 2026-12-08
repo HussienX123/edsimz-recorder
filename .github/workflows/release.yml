@@ -1,0 +1,84 @@
+name: Build macOS & Linux release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to attach builds to (e.g. v1.3.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon + Intel)
+            os: macos-latest
+            builder_args: --mac
+            artifacts: |
+              release-builder/*.dmg
+              release-builder/*.zip
+          - name: Linux (AppImage, deb, tar.gz)
+            os: ubuntu-latest
+            builder_args: --linux
+            artifacts: |
+              release-builder/*.AppImage
+              release-builder/*.deb
+              release-builder/*.tar.gz
+
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check, test & build
+        run: |
+          npm test
+          npm run build
+
+      - name: Package with electron-builder
+        run: npx electron-builder ${{ matrix.builder_args }} --publish never
+
+      - name: List artifacts
+        run: ls -la release-builder
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: edsimz-recorder-${{ matrix.os }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=()
+          while IFS= read -r pattern; do
+            [ -z "$pattern" ] && continue
+            for f in $pattern; do files+=("$f"); done
+          done <<< "${{ matrix.artifacts }}"
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --title "EdSimz Recorder $RELEASE_TAG" --notes "Cross-platform build"
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber

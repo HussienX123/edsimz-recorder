@@ -30,11 +30,18 @@ import type {
 } from '../src/shared/types';
 
 const bootT0 = performance.now();
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
 
-// Prevent Chromium background timer throttling on Windows 11 so 60fps capture never drops to 30fps
+// Prevent Chromium background timer throttling so 60fps capture never drops to 30fps
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
-app.commandLine.appendSwitch('enable-features', 'WebCodecs');
+// Linux: enable PipeWire screen capture so recording works on Wayland desktops (GNOME/KDE) as well as X11
+app.commandLine.appendSwitch(
+  'enable-features',
+  IS_LINUX ? 'WebCodecs,WebRTCPipeWireCapturer' : 'WebCodecs'
+);
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.edsimz.recorder');
@@ -443,7 +450,10 @@ let cachedStartup: StartupNativeCache | null = null;
 let startupCachePromise: Promise<StartupNativeCache | null> | null = null;
 
 function resolveNativeHelperPath(): string {
-  return path.join(__dirname, 'edsimz-native-helper.exe');
+  // When packaged inside an asar archive, executables must run from the `.asar.unpacked` mirror
+  return path
+    .join(__dirname, 'edsimz-native-helper.exe')
+    .replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 }
 
 function parseNativeHelperStdout(stdout: string): {
@@ -672,6 +682,199 @@ async function queryWin32MonitorsAndWindows(
   });
 }
 
+/* ==================== macOS / LINUX CROSS-PLATFORM SCREEN CAPTURE (desktopCapturer) ==================== */
+
+interface PortableFreezeMonitor {
+  isPrimary: boolean;
+  physX: number;
+  physY: number;
+  physW: number;
+  physH: number;
+  scaleFactor: number;
+  pngPath: string;
+  electronDisplayId?: number;
+}
+
+/** Displays sorted exactly like `listFastDisplaySources()` (primary first, then left-to-right). */
+function getSortedElectronDisplays(): Display[] {
+  const primary = screen.getPrimaryDisplay();
+  return [...screen.getAllDisplays()].sort((a, b) => {
+    const aPrim = a.id === primary.id ? 0 : 1;
+    const bPrim = b.id === primary.id ? 0 : 1;
+    if (aPrim !== bPrim) return aPrim - bPrim;
+    if (a.bounds.x !== b.bounds.x) return a.bounds.x - b.bounds.x;
+    return a.bounds.y - b.bounds.y;
+  });
+}
+
+/**
+ * macOS & Linux fallback for the Windows native helper: grabs full-resolution frames of every display via
+ * Chromium's `desktopCapturer` (ScreenCaptureKit on macOS, X11/PipeWire on Linux), normalizes them into ONE
+ * shared pixel space (DIP × highest scale factor) and stitches a panoramic all-screens PNG for cross-monitor snips.
+ */
+async function capturePortableFreezeFrames(): Promise<{
+  monitors: PortableFreezeMonitor[];
+  panoramic: { physX: number; physY: number; physW: number; physH: number; pngPath: string } | null;
+}> {
+  const displays = getSortedElectronDisplays();
+  if (displays.length === 0) return { monitors: [], panoramic: null };
+
+  const maxSf = Math.max(1, ...displays.map((d) => d.scaleFactor || 1));
+  const rects = displays.map((d) => ({
+    x: Math.round(d.bounds.x * maxSf),
+    y: Math.round(d.bounds.y * maxSf),
+    width: Math.round(d.bounds.width * maxSf),
+    height: Math.round(d.bounds.height * maxSf),
+  }));
+  const thumbW = Math.max(...rects.map((r) => r.width));
+  const thumbH = Math.max(...rects.map((r) => r.height));
+
+  const sources = await desktopCapturer
+    .getSources({ types: ['screen'], thumbnailSize: { width: thumbW, height: thumbH } })
+    .catch(() => []);
+  if (sources.length === 0) return { monitors: [], panoramic: null };
+
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'edsimz-snip-'));
+  const monitors: PortableFreezeMonitor[] = [];
+  const bitmaps: Array<{ bmp: Buffer; rect: { x: number; y: number; width: number; height: number } }> = [];
+
+  displays.forEach((d, idx) => {
+    const src =
+      sources.find((s) => String(s.display_id) === String(d.id)) ||
+      (sources.length === displays.length ? sources[idx] : undefined);
+    if (!src || src.thumbnail.isEmpty()) return;
+    const r = rects[idx];
+    let img = src.thumbnail;
+    const sz = img.getSize();
+    if (sz.width !== r.width || sz.height !== r.height) {
+      img = img.resize({ width: r.width, height: r.height, quality: 'best' });
+    }
+    const pngPath = path.join(tempDir, `mon_${idx}.png`);
+    fs.writeFileSync(pngPath, img.toPNG());
+    monitors.push({
+      isPrimary: idx === 0,
+      physX: r.x,
+      physY: r.y,
+      physW: r.width,
+      physH: r.height,
+      scaleFactor: maxSf,
+      pngPath,
+      electronDisplayId: d.id,
+    });
+    bitmaps.push({ bmp: img.toBitmap(), rect: r });
+  });
+
+  if (monitors.length === 0) {
+    await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    return { monitors: [], panoramic: null };
+  }
+
+  const minX = Math.min(...monitors.map((m) => m.physX));
+  const minY = Math.min(...monitors.map((m) => m.physY));
+  const maxX = Math.max(...monitors.map((m) => m.physX + m.physW));
+  const maxY = Math.max(...monitors.map((m) => m.physY + m.physH));
+  const vw = maxX - minX;
+  const vh = maxY - minY;
+  const allPath = path.join(tempDir, 'all_screens.png');
+
+  if (monitors.length === 1) {
+    fs.copyFileSync(monitors[0].pngPath, allPath);
+  } else {
+    // Stitch BGRA bitmaps row-by-row into one panoramic canvas (dark fill where no display exists)
+    const canvas = Buffer.alloc(vw * vh * 4);
+    for (let i = 0; i < canvas.length; i += 4) {
+      canvas[i] = 14;
+      canvas[i + 1] = 12;
+      canvas[i + 2] = 12;
+      canvas[i + 3] = 255;
+    }
+    for (const { bmp, rect } of bitmaps) {
+      const ox = rect.x - minX;
+      const oy = rect.y - minY;
+      const rowBytes = rect.width * 4;
+      for (let row = 0; row < rect.height; row++) {
+        const srcStart = row * rowBytes;
+        if (srcStart + rowBytes > bmp.length) break;
+        bmp.copy(canvas, ((oy + row) * vw + ox) * 4, srcStart, srcStart + rowBytes);
+      }
+    }
+    const pano = nativeImage.createFromBitmap(canvas, { width: vw, height: vh });
+    fs.writeFileSync(allPath, pano.toPNG());
+  }
+
+  return {
+    monitors,
+    panoramic: { physX: minX, physY: minY, physW: vw, physH: vh, pngPath: allPath },
+  };
+}
+
+/** macOS & Linux: full-resolution capture of a single window or display by its source id. */
+async function capturePortableSourceScreenshot(
+  sourceId: string
+): Promise<{ dataUrl: string; width: number; height: number } | null> {
+  if (sourceId.startsWith('window:')) {
+    const maxDisp = getSortedElectronDisplays().reduce(
+      (acc, d) => Math.max(acc, d.bounds.width * (d.scaleFactor || 1)),
+      1920
+    );
+    const wins = await desktopCapturer
+      .getSources({
+        types: ['window'],
+        thumbnailSize: { width: Math.round(maxDisp), height: Math.round(maxDisp) },
+      })
+      .catch(() => []);
+    const win = wins.find((w) => w.id === sourceId);
+    if (!win || win.thumbnail.isEmpty()) return null;
+    const sz = win.thumbnail.getSize();
+    return { dataUrl: win.thumbnail.toDataURL(), width: sz.width, height: sz.height };
+  }
+
+  const frames = await capturePortableFreezeFrames();
+  try {
+    let pngPath: string | null = null;
+    if (sourceId === 'win32-display:all' && frames.panoramic) {
+      pngPath = frames.panoramic.pngPath;
+    } else {
+      const idx = sourceId.startsWith('win32-display:') ? Number(sourceId.split(':')[1]) : 0;
+      const sorted = getSortedElectronDisplays();
+      const wantedId = sorted[Number.isFinite(idx) ? idx : 0]?.id;
+      const mon =
+        frames.monitors.find((m) => m.electronDisplayId === wantedId) || frames.monitors[0];
+      pngPath = mon?.pngPath || null;
+    }
+    if (!pngPath || !fs.existsSync(pngPath)) return null;
+    const img = nativeImage.createFromPath(pngPath);
+    const sz = img.getSize();
+    return { dataUrl: img.toDataURL(), width: sz.width, height: sz.height };
+  } finally {
+    const dir = frames.monitors[0] ? path.dirname(frames.monitors[0].pngPath) : null;
+    if (dir) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Resolves our portable `win32-display:N` ids (used on every OS) to a Chromium desktopCapturer source. */
+function resolveDesktopCapturerSourceForSelection(
+  sources: Electron.DesktopCapturerSource[]
+): Electron.DesktopCapturerSource | undefined {
+  const sel = selectedCaptureSourceId;
+  if (sel) {
+    const direct = sources.find((s) => s.id === sel);
+    if (direct) return direct;
+    if (sel.startsWith('win32-display:')) {
+      const idx = Number(sel.split(':')[1]);
+      const sorted = getSortedElectronDisplays();
+      const disp = Number.isFinite(idx) ? sorted[idx] : sorted[0];
+      if (disp) {
+        const byDisplay = sources.find(
+          (s) => s.id.startsWith('screen:') && String(s.display_id) === String(disp.id)
+        );
+        if (byDisplay) return byDisplay;
+      }
+    }
+  }
+  return sources.find((s) => s.id.startsWith('screen:')) || sources[0];
+}
+
 /**
  * Captures a crisp physical-pixel PNG of any screen rectangle on Windows WITHOUT the OS mouse cursor.
  */
@@ -722,6 +925,7 @@ async function captureAllMonitorsFreezeFrames(): Promise<{
     physH: number;
     scaleFactor: number;
     pngPath: string;
+    electronDisplayId?: number;
   }>;
   panoramic: {
     physX: number;
@@ -731,7 +935,7 @@ async function captureAllMonitorsFreezeFrames(): Promise<{
     pngPath: string;
   } | null;
 }> {
-  if (process.platform !== 'win32') return { monitors: [], panoramic: null };
+  if (process.platform !== 'win32') return capturePortableFreezeFrames();
   const helperExe = resolveNativeHelperPath();
   if (!fs.existsSync(helperExe)) return { monitors: [], panoramic: null };
 
@@ -808,7 +1012,7 @@ function getPreloadPath(): string {
 
 function getAppIconPath(): string | undefined {
   const icoCandidate = path.join(__dirname, '..', 'build', 'icon.ico');
-  if (fs.existsSync(icoCandidate)) return icoCandidate;
+  if (IS_WIN && fs.existsSync(icoCandidate)) return icoCandidate;
   const pngCandidate = path.join(__dirname, '..', 'build', 'icon.png');
   if (fs.existsSync(pngCandidate)) return pngCandidate;
   return undefined;
@@ -1094,8 +1298,8 @@ function initUiohookIfAvailable(): boolean {
         rawTimeMs: performance.now(),
         screenX: pt.x,
         screenY: pt.y,
-        physX: e.x,
-        physY: e.y,
+        physX: IS_WIN ? e.x : undefined,
+        physY: IS_WIN ? e.y : undefined,
         mouseType: 'move',
         cursor: currentCursorShape,
       });
@@ -1109,8 +1313,8 @@ function initUiohookIfAvailable(): boolean {
         rawTimeMs: performance.now(),
         screenX: pt.x,
         screenY: pt.y,
-        physX: e.x,
-        physY: e.y,
+        physX: IS_WIN ? e.x : undefined,
+        physY: IS_WIN ? e.y : undefined,
         mouseType: 'down',
         button: mapButton(e.button),
         cursor: currentCursorShape,
@@ -1125,8 +1329,8 @@ function initUiohookIfAvailable(): boolean {
         rawTimeMs: performance.now(),
         screenX: pt.x,
         screenY: pt.y,
-        physX: e.x,
-        physY: e.y,
+        physX: IS_WIN ? e.x : undefined,
+        physY: IS_WIN ? e.y : undefined,
         mouseType: 'up',
         button: mapButton(e.button),
         cursor: currentCursorShape,
@@ -1141,8 +1345,8 @@ function initUiohookIfAvailable(): boolean {
         rawTimeMs: performance.now(),
         screenX: pt.x,
         screenY: pt.y,
-        physX: e.x ?? 0,
-        physY: e.y ?? 0,
+        physX: IS_WIN ? e.x ?? 0 : undefined,
+        physY: IS_WIN ? e.y ?? 0 : undefined,
         mouseType: 'wheel',
         wheelDeltaY: Number(e.rotation ?? 0),
         cursor: currentCursorShape,
@@ -1260,8 +1464,8 @@ function startTelemetryCapture(): {
       rawTimeMs: performance.now(),
       screenX: initialPt.x,
       screenY: initialPt.y,
-      physX: initialPhys.x,
-      physY: initialPhys.y,
+      physX: IS_WIN ? initialPhys.x : undefined,
+      physY: IS_WIN ? initialPhys.y : undefined,
       mouseType: 'move',
       cursor: currentCursorShape,
     });
@@ -1366,7 +1570,7 @@ function listFastDisplaySources(): CaptureSourceInfo[] {
     };
   });
 
-  if (sorted.length > 1 && Number.isFinite(minPhysX) && maxPhysX > minPhysX) {
+  if (IS_WIN && sorted.length > 1 && Number.isFinite(minPhysX) && maxPhysX > minPhysX) {
     const vb = cachedStartup?.virtualBounds || {
       x: minPhysX,
       y: minPhysY,
@@ -1500,6 +1704,28 @@ async function listCaptureSources(options?: {
     }
   } else {
     displayItems.push(...listFastDisplaySources());
+
+    // macOS / Linux: attach live display thumbnails from Chromium desktopCapturer (cheap, screens only)
+    if (!IS_WIN && displayItems.length > 0) {
+      const screenSources = await desktopCapturer
+        .getSources({ types: ['screen'], thumbnailSize: { width: 384, height: 216 } })
+        .catch(() => []);
+      const sorted = getSortedElectronDisplays();
+      displayItems.forEach((item, idx) => {
+        if (item.displayId === 'all') return;
+        const disp = sorted[idx];
+        const src =
+          (disp && screenSources.find((s) => String(s.display_id) === String(disp.id))) ||
+          (screenSources.length === sorted.length ? screenSources[idx] : undefined);
+        if (src && !src.thumbnail.isEmpty()) {
+          item.thumbnailDataUrl = src.thumbnail.toDataURL();
+        }
+      });
+      const allItem = displayItems.find((i) => i.displayId === 'all');
+      if (allItem && !allItem.thumbnailDataUrl) {
+        allItem.thumbnailDataUrl = displayItems[0]?.thumbnailDataUrl || '';
+      }
+    }
   }
 
   if (!includeWindows) {
@@ -2159,6 +2385,14 @@ function registerIpcHandlers(): void {
       }
 
       try {
+        if (!IS_WIN) {
+          const portable = await capturePortableSourceScreenshot(payload.sourceId);
+          if (portable) {
+            return { ok: true, ...portable, sourceName: 'Screenshot' };
+          }
+          return { ok: false, error: 'Screenshot capture failed (check Screen Recording permission)' };
+        }
+
         const sources = await listCaptureSources({
           includeWindows: payload.sourceId.startsWith('window:'),
         });
@@ -2344,12 +2578,16 @@ function registerIpcHandlers(): void {
       tempDirToClean = path.dirname(m.pngPath);
       const pngBuf = await fs.promises.readFile(m.pngPath);
       const dataUrl = `data:image/png;base64,${pngBuf.toString('base64')}`;
-      const matchedDisp = matchElectronDisplayForPhysicalRect({
-        x: m.physX,
-        y: m.physY,
-        width: m.physW,
-        height: m.physH,
-      });
+      const matchedDisp =
+        (m.electronDisplayId !== undefined
+          ? screen.getAllDisplays().find((d) => d.id === m.electronDisplayId)
+          : undefined) ||
+        matchElectronDisplayForPhysicalRect({
+          x: m.physX,
+          y: m.physY,
+          width: m.physW,
+          height: m.physH,
+        });
 
       pendingSnipFramesByIdx.set(i, {
         dataUrl,
@@ -2716,20 +2954,16 @@ app.whenReady().then(() => {
   session.defaultSession.setDisplayMediaRequestHandler(
     async (_request, callback) => {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
-      const chosen =
-        sources.find((s) => s.id === selectedCaptureSourceId) ||
-        sources.find((s) => s.id.startsWith('screen:')) ||
-        sources[0];
+      const chosen = resolveDesktopCapturerSourceForSelection(sources);
 
       if (!chosen) {
         callback({});
         return;
       }
 
-      callback({
-        video: chosen,
-        audio: 'loopback',
-      });
+      // System-audio loopback through Chromium is Windows-only; macOS/Linux record system audio via
+      // loopback input devices (BlackHole / PulseAudio-PipeWire "Monitor of …") picked in the recorder.
+      callback(IS_WIN ? { video: chosen, audio: 'loopback' } : { video: chosen });
     },
     { useSystemPicker: false }
   );

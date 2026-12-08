@@ -13,6 +13,7 @@ import {
   UploadSimple,
   VideoCamera,
 } from '@phosphor-icons/react';
+import { LOOPBACK_INPUT_PATTERN } from '../engine/recorderSession';
 import { formatTimecode } from '../engine/timelineMath';
 import { formatShortcutBadge } from '../shared/shortcuts';
 import type { CaptureSourceInfo, SystemAudioSourceInfo } from '../shared/types';
@@ -62,7 +63,25 @@ export const RecorderSetup: React.FC = () => {
         setMics(devs.filter((d) => d.kind === 'audioinput'));
         setCameras(devs.filter((d) => d.kind === 'videoinput'));
 
-        if (!window.edsimz?.listSystemAudioSources) {
+        const platform = window.edsimz?.platform;
+        if (window.edsimz && platform && platform !== 'win32') {
+          // macOS / Linux: offer loopback inputs that carry desktop audio
+          // (PulseAudio/PipeWire "Monitor of …", BlackHole, Loopback, Soundflower)
+          const loopbackInputs = devs
+            .filter(
+              (d) =>
+                d.kind === 'audioinput' &&
+                d.deviceId &&
+                d.deviceId !== 'default' &&
+                LOOPBACK_INPUT_PATTERN.test(d.label || '')
+            )
+            .map((d, idx) => ({
+              id: `input:${d.deviceId}`,
+              name: d.label || `System Audio ${idx + 1}`,
+              isDefault: idx === 0,
+            }));
+          setSystemAudioSources(loopbackInputs);
+        } else if (!window.edsimz?.listSystemAudioSources) {
           const browserOutputs = devs
             .filter(
               (d) =>
@@ -83,6 +102,8 @@ export const RecorderSetup: React.FC = () => {
   }, []);
 
   const refreshSystemAudio = useCallback(async (forceRefresh = false) => {
+    const platform = window.edsimz?.platform;
+    if (platform && platform !== 'win32') return;
     if (window.edsimz?.listSystemAudioSources) {
       try {
         const sysList = await window.edsimz.listSystemAudioSources(forceRefresh);

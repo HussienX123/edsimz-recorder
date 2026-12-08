@@ -11,10 +11,15 @@ import type {
 } from '../shared/types';
 import { synthesizeDemoAudioWavBlob } from './audioUtils';
 
+/** Audio inputs that actually carry system/desktop output on macOS & Linux. */
+export const LOOPBACK_INPUT_PATTERN =
+  /monitor of|\.monitor|blackhole|loopback|soundflower|stereo mix|vb-cable|cable output/i;
+
 declare global {
   interface Window {
     edsimz?: {
       isElectron: boolean;
+      platform?: string;
       listFastDisplaySources: () => Promise<CaptureSourceInfo[]>;
       listCaptureSources: (options?: {
         includeWindows?: boolean;
@@ -340,8 +345,39 @@ export async function startStudioRecordingSession(
   let systemAudioStream: MediaStream | null = null;
   let usingNativeWasapiAudio = false;
 
+  // macOS / Linux: system audio is captured from a loopback INPUT device
+  // (PulseAudio/PipeWire "Monitor of …", BlackHole, Loopback, Soundflower) selected in the recorder.
+  const isWindowsHost = !window.edsimz || !window.edsimz.platform || window.edsimz.platform === 'win32';
+  if (wantSystemAudio && !isWindowsHost) {
+    try {
+      let inputId: string | null = null;
+      if (systemAudioDeviceId && systemAudioDeviceId.startsWith('input:')) {
+        inputId = systemAudioDeviceId.slice('input:'.length);
+      } else {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        const loop = devs.find(
+          (d) => d.kind === 'audioinput' && LOOPBACK_INPUT_PATTERN.test(d.label || '')
+        );
+        inputId = loop?.deviceId || null;
+      }
+      if (inputId) {
+        systemAudioStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: { exact: inputId },
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          video: false,
+        });
+      }
+    } catch (err) {
+      console.warn('Loopback system audio input unavailable:', err);
+    }
+  }
+
   // Start selectable Win32 WASAPI device-specific system audio loopback if enabled
-  if (wantSystemAudio && window.edsimz?.startSystemAudioLoopback) {
+  if (wantSystemAudio && isWindowsHost && window.edsimz?.startSystemAudioLoopback) {
     try {
       const wasapiRes = await window.edsimz.startSystemAudioLoopback(
         systemAudioDeviceId || 'default'
@@ -380,7 +416,7 @@ export async function startStudioRecordingSession(
       }
 
       // Fallback to Chromium default loopback ONLY if native WASAPI loopback did not start
-      if (wantSystemAudio && !usingNativeWasapiAudio) {
+      if (wantSystemAudio && !usingNativeWasapiAudio && isWindowsHost) {
         try {
           const loopback = await navigator.mediaDevices.getDisplayMedia({
             video: {
@@ -411,7 +447,7 @@ export async function startStudioRecordingSession(
         height: { ideal: 2160 },
         cursor: 'never',
       } as MediaTrackConstraints,
-      audio: wantSystemAudio && !usingNativeWasapiAudio,
+      audio: wantSystemAudio && !usingNativeWasapiAudio && isWindowsHost,
     });
 
     const videoTrack = displayStream.getVideoTracks()[0];
@@ -427,7 +463,7 @@ export async function startStudioRecordingSession(
     osCursorBaked = trackSettings.cursor !== 'never';
     firstFrameRawMs = performance.now();
 
-    if (!usingNativeWasapiAudio) {
+    if (!usingNativeWasapiAudio && !systemAudioStream) {
       const sysTracks = displayStream.getAudioTracks();
       if (sysTracks.length > 0) {
         systemAudioStream = new MediaStream(sysTracks);

@@ -1,7 +1,7 @@
 {
   "name": "edsimz-recorder",
   "productName": "EdSimz Recorder",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "license": "MIT",
   "author": "HussienX123",
   "homepage": "https://hussienx123.github.io/edsimz-recorder/",
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/HussienX123/edsimz-recorder/issues"
   },
-  "description": "100% free, open-source (MIT) Windows screen recorder, automatic cursor-zoom motion video editor, and code snapshot studio — watermark-free alternative to Camtasia, Screen Studio, OBS Studio, Loom, and Cursorful.",
+  "description": "100% free, open-source (MIT) screen recorder for Windows, macOS and Linux, automatic cursor-zoom motion video editor, and code snapshot studio — watermark-free alternative to Camtasia, Screen Studio, OBS Studio, Loom, and Cursorful.",
   "keywords": [
     "screen-recorder",
     "video-editor",
@@ -28,6 +28,9 @@
     "webcodecs",
     "electron",
     "windows",
+    "macos",
+    "linux",
+    "cross-platform",
     "free-software",
     "open-source"
   ],
@@ -42,20 +45,15 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build && npm run build:electron",
     "package:win": "npm run build && node scripts/package-win.mjs",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
     "start": "npm run build && electron ."
-  },
-  "dependencies": {
-    "@phosphor-icons/react": "^2.1.7",
-    "mediabunny": "^1.66.5",
-    "mp4-muxer": "^5.1.3",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "webm-muxer": "^5.0.2"
   },
   "optionalDependencies": {
     "uiohook-napi": "^1.5.4"
   },
   "devDependencies": {
+    "@phosphor-icons/react": "^2.1.7",
     "@tailwindcss/vite": "^4.0.9",
     "@types/node": "^22.13.5",
     "@types/react": "^19.0.10",
@@ -64,12 +62,18 @@
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
     "electron": "^35.0.2",
+    "electron-builder": "^25.1.8",
     "esbuild": "^0.25.0",
+    "mediabunny": "^1.66.5",
+    "mp4-muxer": "^5.1.3",
     "rcedit": "^5.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "tailwindcss": "^4.0.9",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
     "vitest": "^3.0.7",
-    "wait-on": "^8.0.2"
+    "wait-on": "^8.0.2",
+    "webm-muxer": "^5.0.2"
   }
 }
