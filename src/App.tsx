@@ -71,6 +71,15 @@ export const App: React.FC = () => {
       } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         studioActions.addZoomAtPlayhead();
+      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        studioActions.addTextOverlayAtPlayhead();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const cur = studioActions.getState();
+        if (cur.selectedTextId) {
+          e.preventDefault();
+          studioActions.deleteTextOverlay(cur.selectedTextId);
+        }
       }
     };
 

@@ -3,7 +3,10 @@ import type {
   BackgroundConfig,
   ExportOptions,
   KeyChordTelemetryEvent,
+  OverlayBackplateStyle,
+  OverlayFontFamily,
   StudioStyleSettings,
+  TextOverlaySegment,
   WindowFrameStyle,
 } from '../shared/types';
 import type { CameraFrameState } from './cameraCage';
@@ -494,6 +497,263 @@ function drawWebcamOverlay(
   ctx.restore();
 }
 
+export interface RenderedTextOverlayBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  const a = Math.min(1, Math.max(0, alpha));
+  if (clean.length === 3) {
+    const r = parseInt(clean[0] + clean[0], 16) || 0;
+    const g = parseInt(clean[1] + clean[1], 16) || 0;
+    const b = parseInt(clean[2] + clean[2], 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+  }
+  if (clean.length >= 6) {
+    const r = parseInt(clean.slice(0, 2), 16) || 0;
+    const g = parseInt(clean.slice(2, 4), 16) || 0;
+    const b = parseInt(clean.slice(4, 6), 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+  }
+  return `rgba(17, 17, 22, ${a.toFixed(3)})`;
+}
+
+export function resolveOverlayFontStack(family: OverlayFontFamily): string {
+  switch (family) {
+    case 'mono':
+      return '"JetBrains Mono", Consolas, monospace';
+    case 'serif':
+      return 'Georgia, "Times New Roman", serif';
+    default:
+      return '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif';
+  }
+}
+
+export interface DrawStyledTextBlockParams {
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  id: string;
+  text: string;
+  centerX: number;
+  centerY: number;
+  fontSizePx: number;
+  fontWeight: number;
+  fontFamily: OverlayFontFamily;
+  textAlign: 'left' | 'center' | 'right';
+  color: string;
+  backplate: OverlayBackplateStyle;
+  backgroundColor: string;
+  backgroundOpacity: number;
+  shadow: boolean;
+  uiScale: number;
+  opacity?: number;
+  scale?: number;
+  offsetY?: number;
+  isSelected?: boolean;
+}
+
+/**
+ * Shared studio multi-line On-Screen Text renderer used across both Video Editor/Exporter
+ * and Screenshot/Code Snapshot Studio. Returns pixel bounding box for click & drag hit-testing.
+ */
+export function drawStyledTextOverlayBlock(
+  params: DrawStyledTextBlockParams
+): RenderedTextOverlayBox {
+  const {
+    ctx,
+    id,
+    text,
+    centerX,
+    centerY,
+    fontSizePx,
+    fontWeight,
+    fontFamily,
+    textAlign,
+    color,
+    backplate,
+    backgroundColor,
+    backgroundOpacity,
+    shadow,
+    uiScale,
+    opacity = 1,
+    scale = 1,
+    offsetY = 0,
+    isSelected = false,
+  } = params;
+
+  const rawLines = (text || 'Text').split(/\r?\n/);
+  const lines = rawLines.length > 0 ? rawLines : ['Text'];
+  const fontPx = Math.max(12, Math.round(fontSizePx));
+  const lineHeight = Math.round(fontPx * 1.28);
+
+  ctx.save();
+  ctx.font = `${fontWeight} ${fontPx}px ${resolveOverlayFontStack(fontFamily)}`;
+
+  let maxLineW = 0;
+  for (const line of lines) {
+    const w = ctx.measureText(line || ' ').width;
+    if (w > maxLineW) maxLineW = w;
+  }
+
+  const hasBox = backplate !== 'none';
+  const padX = hasBox ? Math.round(fontPx * (backplate === 'pill' ? 0.72 : 0.56)) : Math.round(8 * uiScale);
+  const padY = hasBox ? Math.round(fontPx * (backplate === 'pill' ? 0.36 : 0.34)) : Math.round(6 * uiScale);
+  const textBlockH = lines.length * lineHeight;
+  const boxW = Math.max(32 * uiScale, maxLineW + padX * 2);
+  const boxH = Math.max(24 * uiScale, textBlockH + padY * 2);
+
+  const drawCenterY = centerY + offsetY;
+
+  ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
+  ctx.translate(centerX, drawCenterY);
+  if (Math.abs(scale - 1) > 0.001) {
+    ctx.scale(scale, scale);
+  }
+
+  const left = -boxW / 2;
+  const top = -boxH / 2;
+
+  if (hasBox) {
+    ctx.save();
+    if (shadow) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+      ctx.shadowBlur = 22 * uiScale;
+      ctx.shadowOffsetY = 7 * uiScale;
+    }
+    const radius =
+      backplate === 'pill'
+        ? Math.min(boxW, boxH) / 2
+        : Math.max(8 * uiScale, Math.round(fontPx * 0.34));
+
+    ctx.fillStyle = hexToRgba(
+      backgroundColor || (backplate === 'solid-accent' ? '#0A84FF' : '#111116'),
+      backplate === 'solid-accent' ? Math.max(0.9, backgroundOpacity) : backgroundOpacity
+    );
+    ctx.beginPath();
+    ctx.roundRect(left, top, boxW, boxH, radius);
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    if (backplate === 'glass-dark' || backplate === 'pill') {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = Math.max(1, 1.3 * uiScale);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Draw multi-line text
+  ctx.save();
+  if (!hasBox && shadow) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+    ctx.shadowBlur = 16 * uiScale;
+    ctx.shadowOffsetY = 4 * uiScale;
+  }
+  ctx.fillStyle = color || '#FFFFFF';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = textAlign;
+
+  const anchorX =
+    textAlign === 'left'
+      ? left + padX
+      : textAlign === 'right'
+        ? left + boxW - padX
+        : 0;
+
+  const firstLineY = top + padY + lineHeight / 2;
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], anchorX, firstLineY + i * lineHeight);
+  }
+  ctx.restore();
+
+  // Interactive selection outline in preview (never drawn during export)
+  if (isSelected) {
+    const selPad = Math.max(4, 5 * uiScale);
+    ctx.save();
+    ctx.strokeStyle = '#0A84FF';
+    ctx.lineWidth = Math.max(1.5, 2 * uiScale);
+    ctx.setLineDash([5 * uiScale, 4 * uiScale]);
+    ctx.strokeRect(left - selPad, top - selPad, boxW + selPad * 2, boxH + selPad * 2);
+    ctx.setLineDash([]);
+
+    const handleR = Math.max(3.5, 4.5 * uiScale);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#0A84FF';
+    const corners = [
+      [left - selPad, top - selPad],
+      [left + boxW + selPad, top - selPad],
+      [left - selPad, top + boxH + selPad],
+      [left + boxW + selPad, top + boxH + selPad],
+    ];
+    for (const [hx, hy] of corners) {
+      ctx.beginPath();
+      ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  return {
+    id,
+    x: centerX - (boxW * scale) / 2,
+    y: drawCenterY - (boxH * scale) / 2,
+    w: boxW * scale,
+    h: boxH * scale,
+  };
+}
+
+function computeTextAnimationEnvelope(
+  seg: TextOverlaySegment,
+  outputTimeMs: number,
+  uiScale: number
+): { opacity: number; scale: number; offsetY: number } {
+  if (seg.animation === 'none') {
+    return { opacity: 1, scale: 1, offsetY: 0 };
+  }
+
+  const elapsedIn = Math.max(0, outputTimeMs - seg.startMs);
+  const remainOut = Math.max(0, seg.endMs - outputTimeMs);
+  const inDur = seg.animation === 'pop-spring' ? 280 : 220;
+  const outDur = 170;
+
+  let opacity = 1;
+  let scale = 1;
+  let offsetY = 0;
+
+  if (elapsedIn < inDur) {
+    const u = elapsedIn / inDur;
+    const easeOut = 1 - Math.pow(1 - u, 3);
+    opacity = Math.min(1, u * 1.45);
+    if (seg.animation === 'slide-up') {
+      offsetY = (1 - easeOut) * 24 * uiScale;
+    } else if (seg.animation === 'pop-spring') {
+      // Damped overshoot spring curve: 0.84 -> 1.03 -> 1.00
+      const spring = 1 - Math.exp(-6.2 * u) * Math.cos(8.5 * u);
+      scale = 0.84 + 0.16 * spring;
+    }
+  }
+
+  if (remainOut < outDur) {
+    const u = remainOut / outDur;
+    const ease = u * u;
+    opacity *= ease;
+    if (seg.animation === 'slide-up') {
+      offsetY -= (1 - ease) * 12 * uiScale;
+    } else if (seg.animation === 'pop-spring') {
+      scale *= 0.94 + 0.06 * ease;
+    }
+  }
+
+  return { opacity, scale, offsetY };
+}
+
 export interface StudioFrameLayoutInfo {
   outW: number;
   outH: number;
@@ -502,6 +762,7 @@ export interface StudioFrameLayoutInfo {
   baseVideoW: number;
   baseVideoH: number;
   camera: CameraFrameState;
+  renderedTextBoxes: RenderedTextOverlayBox[];
 }
 
 export interface RenderStudioFrameParams {
@@ -521,6 +782,9 @@ export interface RenderStudioFrameParams {
   clicks: ClickRippleInstance[];
   keyChords: KeyChordTelemetryEvent[];
   sourceTimeMs: number;
+  outputTimeMs?: number;
+  textOverlays?: TextOverlaySegment[];
+  selectedTextId?: string | null;
   showCageDebug?: boolean;
 }
 
@@ -547,6 +811,9 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     clicks,
     keyChords,
     sourceTimeMs,
+    outputTimeMs = sourceTimeMs,
+    textOverlays = [],
+    selectedTextId = null,
     showCageDebug = false,
   } = params;
 
@@ -746,6 +1013,39 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     );
   }
 
+  // 8. Timed On-Screen Text Overlays (Titles, Callouts & Lower-Thirds)
+  const renderedTextBoxes: RenderedTextOverlayBox[] = [];
+  if (textOverlays.length > 0) {
+    for (const seg of textOverlays) {
+      if (outputTimeMs < seg.startMs || outputTimeMs > seg.endMs) continue;
+      if (!seg.text && selectedTextId !== seg.id) continue;
+
+      const anim = computeTextAnimationEnvelope(seg, outputTimeMs, uiScale);
+      const box = drawStyledTextOverlayBlock({
+        ctx,
+        id: seg.id,
+        text: seg.text || 'Text',
+        centerX: seg.x * outW,
+        centerY: seg.y * outH,
+        fontSizePx: seg.fontSize * uiScale,
+        fontWeight: seg.fontWeight,
+        fontFamily: seg.fontFamily,
+        textAlign: seg.textAlign,
+        color: seg.color,
+        backplate: seg.backplate,
+        backgroundColor: seg.backgroundColor,
+        backgroundOpacity: seg.backgroundOpacity,
+        shadow: seg.shadow,
+        uiScale,
+        opacity: anim.opacity,
+        scale: anim.scale,
+        offsetY: anim.offsetY,
+        isSelected: selectedTextId === seg.id,
+      });
+      renderedTextBoxes.push(box);
+    }
+  }
+
   return {
     outW,
     outH,
@@ -754,5 +1054,6 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     baseVideoW: cardW,
     baseVideoH: cardH - headerH,
     camera,
+    renderedTextBoxes,
   };
 }

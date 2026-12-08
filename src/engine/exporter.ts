@@ -7,6 +7,7 @@ import type {
   ExportProgress,
   RecordingTelemetryBundle,
   StudioStyleSettings,
+  TextOverlaySegment,
   TrimClipSegment,
   ZoomSegment,
 } from '../shared/types';
@@ -317,6 +318,7 @@ export interface StudioExportJobParams {
   settings: StudioStyleSettings;
   zoomSegments: ZoomSegment[];
   trimClips: TrimClipSegment[];
+  textOverlays?: TextOverlaySegment[];
   options: ExportOptions;
   signal?: AbortSignal;
   onProgress: (progress: ExportProgress) => void;
@@ -336,6 +338,7 @@ export async function runDeterministicStudioExport(
     settings,
     zoomSegments,
     trimClips,
+    textOverlays = [],
     options,
     signal,
     onProgress,
@@ -642,6 +645,8 @@ export async function runDeterministicStudioExport(
           clicks: cursorTrack.clicks,
           keyChords: telemetry.keyChords,
           sourceTimeMs: plan.sourceTimeMs,
+          outputTimeMs: plan.outTimeMs,
+          textOverlays,
         });
 
         await waitForEncoderSlot(videoEncoder, 16);

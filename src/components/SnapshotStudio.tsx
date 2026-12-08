@@ -13,18 +13,23 @@ import {
   FolderOpen,
   Image as ImageIcon,
   NumberCircleOne,
+  Plus,
   Rectangle,
+  TextT,
   Trash,
   UploadSimple,
 } from '@phosphor-icons/react';
-import { CURATED_BACKGROUNDS } from '../engine/presets';
+import { backgroundConfigToCss, CURATED_BACKGROUNDS } from '../engine/presets';
 import {
   CODE_THEMES,
   renderSnapshotComposition,
   type SnapshotLayoutMetrics,
 } from '../engine/snapshotCompositor';
 import type {
+  BackgroundPresetType,
   CaptureSourceInfo,
+  OverlayBackplateStyle,
+  OverlayFontFamily,
   SnapshotAnnotation,
   SnapshotAnnotationKind,
   SnapshotBorderStyle,
@@ -41,9 +46,13 @@ export const SnapshotStudio: React.FC = () => {
   const imageDataUrl = useStudioStore((s) => s.snapshotImageDataUrl);
   const settings = useStudioStore((s) => s.snapshotSettings);
   const annotations = useStudioStore((s) => s.snapshotAnnotations);
+  const selectedAnnotationId = useStudioStore((s) => s.selectedSnapshotAnnotationId);
+  const selectedTextAnn =
+    annotations.find((a) => a.id === selectedAnnotationId && a.kind === 'text') || null;
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastMetricsRef = useRef<SnapshotLayoutMetrics | null>(null);
+  const textEditorRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
   const [wallpaperImg, setWallpaperImg] = useState<HTMLImageElement | null>(null);
@@ -52,6 +61,7 @@ export const SnapshotStudio: React.FC = () => {
   const [activeTool, setActiveTool] = useState<ActiveTool>('none');
   const [toolColor, setToolColor] = useState<string>('#0A84FF');
   const [dragAnn, setDragAnn] = useState<SnapshotAnnotation | null>(null);
+  const [hoveringText, setHoveringText] = useState(false);
 
   const [saveFormat, setSaveFormat] = useState<'png' | 'webp' | 'jpg'>('png');
   const [copiedFlash, setCopiedFlash] = useState(false);
@@ -183,12 +193,13 @@ export const SnapshotStudio: React.FC = () => {
       canvas,
       settings,
       annotations: combinedAnns,
+      selectedAnnotationId,
       sourceImage: loadedImg,
       wallpaperImage: wallpaperImg,
       forExport: false,
       scaleMultiplier: 1,
     });
-  }, [settings, annotations, dragAnn, loadedImg, wallpaperImg]);
+  }, [settings, annotations, selectedAnnotationId, dragAnn, loadedImg, wallpaperImg]);
 
   const handleRegionSnip = useCallback(async () => {
     if (!window.edsimz || capturingBusy) return;
@@ -401,6 +412,16 @@ export const SnapshotStudio: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         studioActions.deleteLastSnapshotAnnotation();
+      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        studioActions.addSnapshotTextOverlay();
+        setTimeout(() => textEditorRef.current?.focus(), 30);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const cur = studioActions.getState();
+        if (cur.selectedSnapshotAnnotationId) {
+          e.preventDefault();
+          studioActions.deleteSnapshotAnnotation(cur.selectedSnapshotAnnotationId);
+        }
       }
     };
 
@@ -411,6 +432,33 @@ export const SnapshotStudio: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [handleCopyPng]);
+
+  const clientToCanvasNorm = (
+    clientX: number,
+    clientY: number
+  ): { nx: number; ny: number; cx: number; cy: number } | null => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
+    const cy = ((clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
+    const nx = Math.min(0.98, Math.max(0.02, (clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.min(0.96, Math.max(0.04, (clientY - rect.top) / Math.max(1, rect.height)));
+    return { nx, ny, cx, cy };
+  };
+
+  const hitTestSnapshotTextAtClient = (clientX: number, clientY: number): string | null => {
+    const m = lastMetricsRef.current;
+    const pt = clientToCanvasNorm(clientX, clientY);
+    if (!m || !pt || !m.renderedTextBoxes.length) return null;
+    for (let i = m.renderedTextBoxes.length - 1; i >= 0; i--) {
+      const b = m.renderedTextBoxes[i];
+      if (pt.cx >= b.x - 6 && pt.cx <= b.x + b.w + 6 && pt.cy >= b.y - 6 && pt.cy <= b.y + b.h + 6) {
+        return b.id;
+      }
+    }
+    return null;
+  };
 
   const clientToContentNorm = (
     clientX: number,
@@ -427,8 +475,81 @@ export const SnapshotStudio: React.FC = () => {
     return { nx, ny };
   };
 
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    setHoveringText(Boolean(hitTestSnapshotTextAtClient(e.clientX, e.clientY)));
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (activeTool === 'none') return;
+    // 1. Clicking an existing On-Screen Text selects and drags it immediately
+    const hitTextId = hitTestSnapshotTextAtClient(e.clientX, e.clientY);
+    if (hitTextId) {
+      e.stopPropagation();
+      studioActions.selectSnapshotAnnotation(hitTextId);
+      const targetAnn = annotations.find((a) => a.id === hitTextId);
+      const canvas = previewCanvasRef.current;
+      const m = lastMetricsRef.current;
+      if (!targetAnn || !canvas || !m) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+
+      // Normalize to full-canvas coordinates so text can be dragged freely onto the gradient backdrop too
+      const initNormX =
+        targetAnn.coordSpace === 'canvas'
+          ? targetAnn.x1
+          : (m.contentX + targetAnn.x1 * m.contentW) / Math.max(1, m.outW);
+      const initNormY =
+        targetAnn.coordSpace === 'canvas'
+          ? targetAnn.y1
+          : (m.contentY + targetAnn.y1 * m.contentH) / Math.max(1, m.outH);
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = (ev.clientX - startClientX) / Math.max(1, rect.width);
+        const dy = (ev.clientY - startClientY) / Math.max(1, rect.height);
+        const nx = Number(Math.min(0.97, Math.max(0.03, initNormX + dx)).toFixed(4));
+        const ny = Number(Math.min(0.96, Math.max(0.04, initNormY + dy)).toFixed(4));
+        studioActions.updateSnapshotAnnotation(hitTextId, {
+          coordSpace: 'canvas',
+          x1: nx,
+          y1: ny,
+          x2: nx,
+          y2: ny,
+        });
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      return;
+    }
+
+    // 2. Placing a new On-Screen Text block when Text tool is active
+    if (activeTool === 'text') {
+      const cPt = clientToCanvasNorm(e.clientX, e.clientY);
+      if (!cPt) return;
+      studioActions.addSnapshotTextOverlay({
+        coordSpace: 'canvas',
+        x1: Number(cPt.nx.toFixed(4)),
+        y1: Number(cPt.ny.toFixed(4)),
+        x2: Number(cPt.nx.toFixed(4)),
+        y2: Number(cPt.ny.toFixed(4)),
+        textColor: '#FFFFFF',
+      });
+      setActiveTool('none');
+      setTimeout(() => textEditorRef.current?.focus(), 30);
+      return;
+    }
+
+    if (activeTool === 'none') {
+      if (selectedAnnotationId) {
+        studioActions.selectSnapshotAnnotation(null);
+      }
+      return;
+    }
     const pt = clientToContentNorm(e.clientX, e.clientY);
     if (!pt) return;
 
@@ -678,10 +799,26 @@ export const SnapshotStudio: React.FC = () => {
           </label>
         </div>
 
-        {/* Right: Annotations */}
+        {/* Right: Annotations & On-Screen Text */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            title="Add On-Screen Text Block (T)"
+            onClick={() => {
+              studioActions.addSnapshotTextOverlay();
+              setActiveTool('none');
+              setTimeout(() => textEditorRef.current?.focus(), 30);
+            }}
+            className="h-7 px-2.5 rounded-lg bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-semibold text-[#F5F5F7] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <Plus weight="bold" size={11} className="text-[#FFD60A]" />
+            <TextT weight="bold" size={13} className="text-[#FFD60A]" />
+            <span>Add Text</span>
+          </button>
+
           {(
             [
+              ['text', 'Click Text', <TextT key="t" size={13} />],
               ['arrow', 'Arrow', <ArrowUpRight key="a" size={13} />],
               ['rect', 'Box', <Rectangle key="r" size={13} />],
               ['badge', 'Step', <NumberCircleOne key="b" size={13} />],
@@ -780,16 +917,292 @@ export const SnapshotStudio: React.FC = () => {
           <div className="flex-1 min-h-0 p-6 flex items-center justify-center overflow-auto">
             <canvas
               ref={previewCanvasRef}
+              onPointerMove={handleCanvasPointerMove}
               onPointerDown={handleCanvasPointerDown}
+              onDoubleClick={(e) => {
+                const hit = hitTestSnapshotTextAtClient(e.clientX, e.clientY);
+                if (hit) {
+                  studioActions.selectSnapshotAnnotation(hit);
+                  textEditorRef.current?.focus();
+                }
+              }}
               className={`max-w-full max-h-full rounded-xl border border-[#2E2E34] ${
-                activeTool !== 'none' ? 'cursor-crosshair' : 'cursor-default'
+                hoveringText
+                  ? 'cursor-move'
+                  : activeTool !== 'none'
+                    ? 'cursor-crosshair'
+                    : 'cursor-default'
               }`}
             />
           </div>
         </div>
 
         {/* Right Inspector */}
-        <aside className="w-[348px] border-l border-[#2E2E34] bg-[#18181B] overflow-y-auto p-4 flex flex-col gap-4 shrink-0">
+        <aside className="w-[356px] border-l border-[#2E2E34] bg-[#18181B] overflow-y-auto p-4 flex flex-col gap-4 shrink-0">
+          {/* On-Screen Text Controls for Screenshot & Code Snapshots */}
+          <div className="p-3.5 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="section-label">On-Screen Text</span>
+              <button
+                type="button"
+                onClick={() => {
+                  studioActions.addSnapshotTextOverlay();
+                  setTimeout(() => textEditorRef.current?.focus(), 30);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#1E90FF] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus weight="bold" size={11} />
+                <span>Add Text</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  studioActions.addSnapshotTextOverlay({
+                    label: 'Feature Spotlight',
+                    fontSize: 44,
+                    fontWeight: 800,
+                    backplate: 'none',
+                    textColor: '#FFFFFF',
+                    shadow: true,
+                    y1: 0.1,
+                    y2: 0.1,
+                  });
+                  setTimeout(() => textEditorRef.current?.focus(), 30);
+                }}
+                className="py-1.5 px-2 rounded-lg bg-[#18181B] hover:bg-[#2A2A30] border border-[#2E2E34] text-[11px] font-medium text-[#E4E4E7] cursor-pointer"
+              >
+                + Floating Title
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  studioActions.addSnapshotTextOverlay({
+                    label: 'New Release v1.1',
+                    fontSize: 28,
+                    fontWeight: 700,
+                    backplate: 'pill',
+                    backgroundColor: '#0A84FF',
+                    backgroundOpacity: 0.95,
+                    textColor: '#FFFFFF',
+                    y1: 0.88,
+                    y2: 0.88,
+                  });
+                  setTimeout(() => textEditorRef.current?.focus(), 30);
+                }}
+                className="py-1.5 px-2 rounded-lg bg-[#18181B] hover:bg-[#2A2A30] border border-[#2E2E34] text-[11px] font-medium text-[#E4E4E7] cursor-pointer"
+              >
+                + Accent Pill
+              </button>
+            </div>
+
+            {annotations.filter((a) => a.kind === 'text').length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {annotations
+                  .filter((a) => a.kind === 'text')
+                  .map((tAnn, idx) => (
+                    <button
+                      key={tAnn.id}
+                      type="button"
+                      onClick={() => studioActions.selectSnapshotAnnotation(tAnn.id)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium border truncate max-w-[140px] cursor-pointer ${
+                        selectedAnnotationId === tAnn.id
+                          ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                          : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      {(tAnn.label || `Text ${idx + 1}`).replace(/\r?\n/g, ' ')}
+                    </button>
+                  ))}
+              </div>
+            )}
+
+            {selectedTextAnn && (
+              <div className="pt-2 border-t border-[#32323A] flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-[#D4D4D8]">
+                    Drag text on canvas to move
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => studioActions.deleteSnapshotAnnotation(selectedTextAnn.id)}
+                    className="text-xs text-[#FCA5A5] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash size={12} />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <textarea
+                  ref={textEditorRef}
+                  rows={2}
+                  value={selectedTextAnn.label ?? ''}
+                  onChange={(e) =>
+                    studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                      label: e.target.value,
+                    })
+                  }
+                  placeholder="Type on-screen text (multi-line supported)…"
+                  className="w-full p-2 rounded-lg bg-[#141417] border border-[#32323A] text-xs text-[#F5F5F7] outline-none resize-y select-text"
+                />
+
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['sans', 'Sans'],
+                      ['mono', 'Mono'],
+                      ['serif', 'Serif'],
+                    ] as Array<[OverlayFontFamily, string]>
+                  ).map(([fam, label]) => (
+                    <button
+                      key={fam}
+                      type="button"
+                      onClick={() =>
+                        studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                          fontFamily: fam,
+                        })
+                      }
+                      className={`py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                        (selectedTextAnn.fontFamily ?? 'sans') === fam
+                          ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                          : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex justify-between text-xs text-[#E4E4E7]">
+                    <span>Text Size</span>
+                    <span className="font-mono-code text-[#A1A1AA]">
+                      {selectedTextAnn.fontSize ?? 34} px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={16}
+                    max={96}
+                    step={1}
+                    value={selectedTextAnn.fontSize ?? 34}
+                    onChange={(e) =>
+                      studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                        fontSize: Number(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[#E4E4E7]">Text Color</span>
+                  <div className="flex items-center gap-1.5">
+                    {['#FFFFFF', '#111113', '#FFD60A', '#0A84FF', '#30D158', '#FF453A'].map(
+                      (col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          aria-label={`Snapshot text color ${col}`}
+                          onClick={() =>
+                            studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                              textColor: col,
+                            })
+                          }
+                          style={{ backgroundColor: col }}
+                          className={`w-5 h-5 rounded-full border border-[#3F3F46] cursor-pointer ${
+                            (selectedTextAnn.textColor ?? '#FFFFFF').toUpperCase() === col
+                              ? 'ring-2 ring-[#0A84FF]'
+                              : ''
+                          }`}
+                        />
+                      )
+                    )}
+                    <input
+                      type="color"
+                      aria-label="Custom snapshot text color"
+                      value={selectedTextAnn.textColor || '#FFFFFF'}
+                      onChange={(e) =>
+                        studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                          textColor: e.target.value,
+                        })
+                      }
+                      className="w-6 h-6 rounded bg-transparent border border-[#3F3F46] cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      ['glass-dark', 'Dark Card'],
+                      ['pill', 'Capsule Pill'],
+                      ['solid-accent', 'Solid Badge'],
+                      ['none', 'No Box'],
+                    ] as Array<[OverlayBackplateStyle, string]>
+                  ).map(([bp, label]) => (
+                    <button
+                      key={bp}
+                      type="button"
+                      onClick={() =>
+                        studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                          backplate: bp,
+                          ...(bp === 'solid-accent' &&
+                          (selectedTextAnn.backgroundColor || '#111116') === '#111116'
+                            ? { backgroundColor: '#0A84FF' }
+                            : {}),
+                        })
+                      }
+                      className={`py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                        (selectedTextAnn.backplate ?? 'glass-dark') === bp
+                          ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                          : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {(selectedTextAnn.backplate ?? 'glass-dark') !== 'none' && (
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[#D4D4D8]">Box Fill</span>
+                      <input
+                        type="color"
+                        aria-label="Snapshot text box color"
+                        value={selectedTextAnn.backgroundColor || '#111116'}
+                        onChange={(e) =>
+                          studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                            backgroundColor: e.target.value,
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-[#3F3F46] cursor-pointer"
+                      />
+                    </div>
+                    <div className="flex-1 flex flex-col gap-0.5">
+                      <span className="text-[10px] text-[#A1A1AA] text-right font-mono-code">
+                        Opacity {Math.round((selectedTextAnn.backgroundOpacity ?? 0.86) * 100)}%
+                      </span>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={1}
+                        step={0.05}
+                        value={selectedTextAnn.backgroundOpacity ?? 0.86}
+                        onChange={(e) =>
+                          studioActions.updateSnapshotAnnotation(selectedTextAnn.id, {
+                            backgroundOpacity: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           {settings.mode === 'code' && (
             <div className="p-3.5 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-3">
               <div className="flex items-center justify-between">
@@ -910,10 +1323,10 @@ export const SnapshotStudio: React.FC = () => {
             )}
           </div>
 
-          {/* Flat Studio Backdrops */}
+          {/* Gradient, Mesh & Solid Studio Backdrops */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="section-label">Backdrop Color</span>
+              <span className="section-label">Gradient &amp; Solid Backdrops</span>
               <label className="text-xs font-medium text-[#0A84FF] hover:underline flex items-center gap-1 cursor-pointer">
                 <UploadSimple size={12} />
                 <span>Custom Image</span>
@@ -931,7 +1344,6 @@ export const SnapshotStudio: React.FC = () => {
                 const active =
                   !settings.transparentBackground &&
                   settings.background.presetId === preset.id;
-                const c0 = preset.config.colors[0] || '#1C1C1E';
                 return (
                   <button
                     key={preset.id}
@@ -943,7 +1355,7 @@ export const SnapshotStudio: React.FC = () => {
                         background: structuredClone(preset.config),
                       })
                     }
-                    style={{ backgroundColor: c0 }}
+                    style={{ background: backgroundConfigToCss(preset.config) }}
                     className={`h-9 rounded-lg border cursor-pointer ${
                       active
                         ? 'border-[#0A84FF] ring-2 ring-[#0A84FF]/40'
@@ -953,6 +1365,124 @@ export const SnapshotStudio: React.FC = () => {
                 );
               })}
             </div>
+
+            {!settings.transparentBackground && settings.background.type !== 'image' && (
+              <div className="p-3 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-2.5 mt-1">
+                <div className="grid grid-cols-3 gap-1 bg-[#18181B] p-0.5 rounded-lg border border-[#2E2E34]">
+                  {(
+                    [
+                      ['gradient', 'Gradient'],
+                      ['mesh', 'Mesh'],
+                      ['solid', 'Solid'],
+                    ] as Array<[Exclude<BackgroundPresetType, 'image'>, string]>
+                  ).map(([bType, label]) => (
+                    <button
+                      key={bType}
+                      type="button"
+                      onClick={() =>
+                        studioActions.updateSnapshotSettings((prev) => {
+                          const c0 = prev.background.colors[0] || '#1A1230';
+                          const c1 = prev.background.colors[1] || '#C2415E';
+                          const c2 = prev.background.colors[2] || '#F59E0B';
+                          const c3 = prev.background.colors[3] || '#2563EB';
+                          const nextColors =
+                            bType === 'solid'
+                              ? [c0]
+                              : bType === 'mesh'
+                                ? [c0, c1, c2, c3]
+                                : [c0, c1, c2];
+                          return {
+                            ...prev,
+                            background: {
+                              ...prev.background,
+                              type: bType,
+                              presetId: 'custom',
+                              colors: nextColors,
+                            },
+                          };
+                        })
+                      }
+                      className={`py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                        settings.background.type === bType
+                          ? 'bg-[#34343C] text-[#F5F5F7]'
+                          : 'text-[#A1A1AA] hover:text-[#F5F5F7]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[#D4D4D8]">Colors</span>
+                  <div className="flex items-center gap-1.5">
+                    {(settings.background.type === 'solid'
+                      ? [0]
+                      : settings.background.type === 'mesh'
+                        ? [0, 1, 2, 3]
+                        : [0, 1, 2]
+                    ).map((idx) => {
+                      const col =
+                        settings.background.colors[idx] ||
+                        (idx === 0 ? '#1A1230' : idx === 1 ? '#C2415E' : '#F59E0B');
+                      return (
+                        <input
+                          key={idx}
+                          type="color"
+                          aria-label={`Snapshot backdrop color stop ${idx + 1}`}
+                          value={col.startsWith('#') && col.length === 7 ? col : '#0A84FF'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            studioActions.updateSnapshotSettings((prev) => {
+                              const cols = [...prev.background.colors];
+                              while (cols.length <= idx) cols.push('#0A84FF');
+                              cols[idx] = val;
+                              return {
+                                ...prev,
+                                background: {
+                                  ...prev.background,
+                                  presetId: 'custom',
+                                  colors: cols,
+                                },
+                              };
+                            });
+                          }}
+                          className="w-7 h-7 rounded-md bg-transparent border border-[#3F3F46] cursor-pointer"
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {settings.background.type === 'gradient' && (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex justify-between text-xs text-[#D4D4D8]">
+                      <span>Angle</span>
+                      <span className="font-mono-code text-[#A1A1AA]">
+                        {settings.background.angleDeg}°
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={360}
+                      step={5}
+                      value={settings.background.angleDeg}
+                      onChange={(e) =>
+                        studioActions.updateSnapshotSettings((prev) => ({
+                          ...prev,
+                          background: {
+                            ...prev.background,
+                            presetId: 'custom',
+                            angleDeg: Number(e.target.value),
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             <label className="flex items-center justify-between text-xs text-[#E4E4E7] cursor-pointer pt-1">
               <span>Transparent Background</span>

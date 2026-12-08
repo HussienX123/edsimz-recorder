@@ -8,6 +8,7 @@ import {
   SkipBack,
   SpeakerHigh,
   SpeakerSlash,
+  TextT,
 } from '@phosphor-icons/react';
 import { buildCameraViewTrack } from '../engine/cameraCage';
 import {
@@ -33,9 +34,11 @@ export const StudioCanvas: React.FC = () => {
   const settings = useStudioStore((s) => s.settings);
   const zoomSegments = useStudioStore((s) => s.zoomSegments);
   const trimClips = useStudioStore((s) => s.trimClips);
+  const textOverlays = useStudioStore((s) => s.textOverlays);
   const playheadOutputMs = useStudioStore((s) => s.playheadOutputMs);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const selectedZoomId = useStudioStore((s) => s.selectedZoomId);
+  const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const pickingManualZoomTarget = useStudioStore((s) => s.pickingManualZoomTarget);
   const showCageDebug = useStudioStore((s) => s.showCageDebug);
 
@@ -44,8 +47,11 @@ export const StudioCanvas: React.FC = () => {
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const audioElRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
   const lastLayoutRef = useRef<StudioFrameLayoutInfo | null>(null);
+  const suppressNextClickRef = useRef(false);
   const [wallpaperImg, setWallpaperImg] = useState<HTMLImageElement | null>(null);
   const [previewMuted, setPreviewMuted] = useState(false);
+  const [hoveringTextOverlay, setHoveringTextOverlay] = useState(false);
+  const [inlineEditingTextId, setInlineEditingTextId] = useState<string | null>(null);
 
   const totalOutputMs = useMemo(() => getTotalOutputDurationMs(trimClips), [trimClips]);
 
@@ -271,6 +277,9 @@ export const StudioCanvas: React.FC = () => {
         clicks: cursorTrack.clicks,
         keyChords: telemetry.keyChords,
         sourceTimeMs: mapped.sourceTimeMs,
+        outputTimeMs: playheadOutputMs,
+        textOverlays,
+        selectedTextId,
         showCageDebug,
       });
     };
@@ -286,6 +295,8 @@ export const StudioCanvas: React.FC = () => {
   }, [
     playheadOutputMs,
     trimClips,
+    textOverlays,
+    selectedTextId,
     telemetry,
     cursorTrack,
     cameraTrack,
@@ -295,8 +306,97 @@ export const StudioCanvas: React.FC = () => {
     previewDims,
   ]);
 
+  const hitTestTextOverlayAtClient = (clientX: number, clientY: number): string | null => {
+    const canvas = canvasRef.current;
+    const layout = lastLayoutRef.current;
+    if (!canvas || !layout || !layout.renderedTextBoxes.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
+    const cy = ((clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
+
+    for (let i = layout.renderedTextBoxes.length - 1; i >= 0; i--) {
+      const b = layout.renderedTextBoxes[i];
+      if (cx >= b.x - 6 && cx <= b.x + b.w + 6 && cy >= b.y - 6 && cy <= b.y + b.h + 6) {
+        return b.id;
+      }
+    }
+    return null;
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (pickingManualZoomTarget) return;
+    setHoveringTextOverlay(Boolean(hitTestTextOverlayAtClient(e.clientX, e.clientY)));
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (pickingManualZoomTarget || !canvasRef.current || !lastLayoutRef.current) return;
+    const hitId = hitTestTextOverlayAtClient(e.clientX, e.clientY);
+    if (!hitId) return;
+
+    e.stopPropagation();
+    suppressNextClickRef.current = true;
+    studioActions.setIsPlaying(false);
+    studioActions.selectTextOverlay(hitId);
+
+    const seg = textOverlays.find((t) => t.id === hitId);
+    if (!seg) return;
+
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const initX = seg.x;
+    const initY = seg.y;
+    let firstMove = true;
+
+    const onMove = (ev: PointerEvent) => {
+      const dxNorm = (ev.clientX - startClientX) / Math.max(1, rect.width);
+      const dyNorm = (ev.clientY - startClientY) / Math.max(1, rect.height);
+      studioActions.updateTextOverlay(
+        hitId,
+        {
+          x: Number(Math.min(0.96, Math.max(0.04, initX + dxNorm)).toFixed(4)),
+          y: Number(Math.min(0.95, Math.max(0.05, initY + dyNorm)).toFixed(4)),
+        },
+        firstMove
+      );
+      firstMove = false;
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 40);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const hitId = hitTestTextOverlayAtClient(e.clientX, e.clientY);
+    if (hitId) {
+      e.stopPropagation();
+      studioActions.setIsPlaying(false);
+      studioActions.selectTextOverlay(hitId);
+      setInlineEditingTextId(hitId);
+    }
+  };
+
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+
     if (!pickingManualZoomTarget || !selectedZoomId || !canvasRef.current || !lastLayoutRef.current) {
+      if (selectedTextId && !hitTestTextOverlayAtClient(e.clientX, e.clientY)) {
+        studioActions.selectTextOverlay(null);
+        setInlineEditingTextId(null);
+        return;
+      }
       studioActions.togglePlay();
       return;
     }
@@ -401,6 +501,42 @@ export const StudioCanvas: React.FC = () => {
         </div>
       )}
 
+      {/* Floating Inline Text Overlay Editor when Double-Clicked */}
+      {inlineEditingTextId &&
+        (() => {
+          const activeSeg = textOverlays.find((t) => t.id === inlineEditingTextId);
+          if (!activeSeg) return null;
+          return (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 w-[380px] p-3 rounded-xl bg-[#1C1C20] border border-[#0A84FF] shadow-2xl flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#F5F5F7]">
+                <span>Edit On-Screen Text</span>
+                <button
+                  type="button"
+                  onClick={() => setInlineEditingTextId(null)}
+                  className="px-2 py-0.5 rounded bg-[#0A84FF] text-white text-[11px] cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+              <textarea
+                autoFocus
+                rows={2}
+                value={activeSeg.text}
+                onChange={(e) =>
+                  studioActions.updateTextOverlay(activeSeg.id, { text: e.target.value }, false)
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+                    setInlineEditingTextId(null);
+                  }
+                }}
+                placeholder="Type on-screen text…"
+                className="w-full p-2 rounded-lg bg-[#111113] border border-[#2E2E34] text-xs text-[#F5F5F7] outline-none resize-y select-text"
+              />
+            </div>
+          );
+        })()}
+
       {/* Center Stage */}
       <div className="flex-1 min-h-0 p-4 flex items-center justify-center overflow-hidden">
         <div className="w-full h-full flex items-center justify-center">
@@ -408,12 +544,19 @@ export const StudioCanvas: React.FC = () => {
             ref={canvasRef}
             width={previewDims.width}
             height={previewDims.height}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerDown={handleCanvasPointerDown}
+            onDoubleClick={handleCanvasDoubleClick}
             onClick={handleCanvasClick}
             style={{
               aspectRatio: `${previewDims.width} / ${previewDims.height}`,
             }}
             className={`max-w-full max-h-full rounded-xl border border-[#2E2E34] ${
-              pickingManualZoomTarget ? 'cursor-crosshair ring-2 ring-[#0A84FF]' : 'cursor-pointer'
+              pickingManualZoomTarget
+                ? 'cursor-crosshair ring-2 ring-[#0A84FF]'
+                : hoveringTextOverlay
+                  ? 'cursor-move'
+                  : 'cursor-pointer'
             }`}
           />
         </div>
@@ -463,6 +606,20 @@ export const StudioCanvas: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            title="Add On-Screen Text at Playhead (T)"
+            onClick={() => {
+              studioActions.setIsPlaying(false);
+              const id = studioActions.addTextOverlayAtPlayhead();
+              setInlineEditingTextId(id);
+            }}
+            className="h-7 px-2.5 rounded-md bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-[11px] font-medium text-[#F5F5F7] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <TextT weight="bold" size={13} className="text-[#FFD60A]" />
+            <span>Add Text</span>
+          </button>
+
           <button
             type="button"
             title="Open current frame in Snapshot Studio"

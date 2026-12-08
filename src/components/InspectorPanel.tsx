@@ -1,20 +1,28 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle,
+  Copy,
   Crosshair,
   Export,
   FolderOpen,
+  Plus,
+  TextT,
   Trash,
   UploadSimple,
 } from '@phosphor-icons/react';
 import { scaleForZoomDepth } from '../engine/autoZoom';
 import { runDeterministicStudioExport } from '../engine/exporter';
-import { CURATED_BACKGROUNDS } from '../engine/presets';
+import { backgroundConfigToCss, CURATED_BACKGROUNDS } from '../engine/presets';
+import { formatTimecode } from '../engine/timelineMath';
 import type {
   AspectRatioPreset,
+  BackgroundPresetType,
   CursorSkinId,
   ExportOptions,
   ExportProgress,
+  OverlayAnimationStyle,
+  OverlayBackplateStyle,
+  OverlayFontFamily,
   SmoothingPreset,
   WebcamCorner,
   WebcamShape,
@@ -23,7 +31,7 @@ import type {
 } from '../shared/types';
 import { studioActions, useStudioStore } from '../store/studioStore';
 
-type InspectorTab = 'frame' | 'cursor' | 'zoom' | 'export';
+type InspectorTab = 'frame' | 'text' | 'cursor' | 'zoom' | 'export';
 
 export const InspectorPanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<InspectorTab>('frame');
@@ -40,10 +48,19 @@ export const InspectorPanel: React.FC = () => {
   const settings = useStudioStore((s) => s.settings);
   const zoomSegments = useStudioStore((s) => s.zoomSegments);
   const trimClips = useStudioStore((s) => s.trimClips);
+  const textOverlays = useStudioStore((s) => s.textOverlays);
   const selectedZoomId = useStudioStore((s) => s.selectedZoomId);
+  const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const pickingManualZoomTarget = useStudioStore((s) => s.pickingManualZoomTarget);
 
   const selectedZoom = zoomSegments.find((z) => z.id === selectedZoomId) || null;
+  const selectedText = textOverlays.find((t) => t.id === selectedTextId) || null;
+
+  useEffect(() => {
+    if (selectedTextId) {
+      setActiveTab('text');
+    }
+  }, [selectedTextId]);
 
   const [exportOptions, setExportOptions] = useState<ExportOptions>({
     format: 'mp4',
@@ -88,6 +105,7 @@ export const InspectorPanel: React.FC = () => {
         settings,
         zoomSegments,
         trimClips,
+        textOverlays,
         options: exportOptions,
         signal: ac.signal,
         onProgress: (p) => setExportProgress(p),
@@ -112,16 +130,17 @@ export const InspectorPanel: React.FC = () => {
 
   const tabs: Array<{ id: InspectorTab; label: string }> = [
     { id: 'frame', label: 'Frame' },
+    { id: 'text', label: 'Text' },
     { id: 'cursor', label: 'Cursor' },
-    { id: 'zoom', label: 'Audio & Zoom' },
+    { id: 'zoom', label: 'Audio' },
     { id: 'export', label: 'Export' },
   ];
 
   return (
-    <aside className="w-[348px] border-l border-[#2E2E34] bg-[#18181B] flex flex-col shrink-0 select-none overflow-hidden">
+    <aside className="w-[356px] border-l border-[#2E2E34] bg-[#18181B] flex flex-col shrink-0 select-none overflow-hidden">
       {/* Apple HIG Segmented Control */}
       <div className="p-2.5 border-b border-[#2E2E34] shrink-0">
-        <div className="p-0.5 rounded-lg bg-[#222226] border border-[#2E2E34] grid grid-cols-4 gap-0.5">
+        <div className="p-0.5 rounded-lg bg-[#222226] border border-[#2E2E34] grid grid-cols-5 gap-0.5">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -145,7 +164,7 @@ export const InspectorPanel: React.FC = () => {
           <>
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <span className="section-label">Backdrop Color</span>
+                <span className="section-label">Gradient &amp; Solid Backdrops</span>
                 <label className="text-xs font-medium text-[#0A84FF] hover:underline flex items-center gap-1 cursor-pointer">
                   <UploadSimple size={12} />
                   <span>Custom Image</span>
@@ -161,7 +180,6 @@ export const InspectorPanel: React.FC = () => {
               <div className="grid grid-cols-4 gap-2">
                 {CURATED_BACKGROUNDS.map((preset) => {
                   const active = settings.background.presetId === preset.id;
-                  const c0 = preset.config.colors[0] || '#1C1C1E';
                   return (
                     <button
                       key={preset.id}
@@ -170,7 +188,7 @@ export const InspectorPanel: React.FC = () => {
                       onClick={() =>
                         studioActions.updateSettings({ background: structuredClone(preset.config) })
                       }
-                      style={{ backgroundColor: c0 }}
+                      style={{ background: backgroundConfigToCss(preset.config) }}
                       className={`h-10 rounded-lg border cursor-pointer ${
                         active
                           ? 'border-[#0A84FF] ring-2 ring-[#0A84FF]/40'
@@ -180,6 +198,131 @@ export const InspectorPanel: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* Custom Gradient / Mesh / Solid Color Builder */}
+              {settings.background.type !== 'image' && (
+                <div className="p-3 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-2.5 mt-1">
+                  <div className="grid grid-cols-3 gap-1 bg-[#18181B] p-0.5 rounded-lg border border-[#2E2E34]">
+                    {(
+                      [
+                        ['gradient', 'Gradient'],
+                        ['mesh', 'Mesh'],
+                        ['solid', 'Solid'],
+                      ] as Array<[Exclude<BackgroundPresetType, 'image'>, string]>
+                    ).map(([bType, label]) => (
+                      <button
+                        key={bType}
+                        type="button"
+                        onClick={() =>
+                          studioActions.updateSettings((prev) => {
+                            const c0 = prev.background.colors[0] || '#1A1230';
+                            const c1 = prev.background.colors[1] || '#C2415E';
+                            const c2 = prev.background.colors[2] || '#F59E0B';
+                            const c3 = prev.background.colors[3] || '#2563EB';
+                            const nextColors =
+                              bType === 'solid'
+                                ? [c0]
+                                : bType === 'mesh'
+                                  ? [c0, c1, c2, c3]
+                                  : [c0, c1, c2];
+                            return {
+                              ...prev,
+                              background: {
+                                ...prev.background,
+                                type: bType,
+                                presetId: 'custom',
+                                colors: nextColors,
+                              },
+                            };
+                          })
+                        }
+                        className={`py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                          settings.background.type === bType
+                            ? 'bg-[#34343C] text-[#F5F5F7]'
+                            : 'text-[#A1A1AA] hover:text-[#F5F5F7]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-[#D4D4D8]">Colors</span>
+                    <div className="flex items-center gap-1.5">
+                      {(settings.background.type === 'solid'
+                        ? [0]
+                        : settings.background.type === 'mesh'
+                          ? [0, 1, 2, 3]
+                          : [0, 1, 2]
+                      ).map((idx) => {
+                        const col =
+                          settings.background.colors[idx] ||
+                          (idx === 0 ? '#1A1230' : idx === 1 ? '#0A84FF' : '#38BDF8');
+                        return (
+                          <input
+                            key={idx}
+                            type="color"
+                            aria-label={`Backdrop color stop ${idx + 1}`}
+                            value={col.startsWith('#') && col.length === 7 ? col : '#0A84FF'}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              studioActions.updateSettings(
+                                (prev) => {
+                                  const cols = [...prev.background.colors];
+                                  while (cols.length <= idx) cols.push('#0A84FF');
+                                  cols[idx] = val;
+                                  return {
+                                    ...prev,
+                                    background: {
+                                      ...prev.background,
+                                      presetId: 'custom',
+                                      colors: cols,
+                                    },
+                                  };
+                                },
+                                false
+                              );
+                            }}
+                            className="w-7 h-7 rounded-md bg-transparent border border-[#3F3F46] cursor-pointer"
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {settings.background.type === 'gradient' && (
+                    <div className="flex flex-col gap-1">
+                      <div className="flex justify-between text-xs text-[#D4D4D8]">
+                        <span>Angle</span>
+                        <span className="font-mono-code text-[#A1A1AA]">
+                          {settings.background.angleDeg}°
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={360}
+                        step={5}
+                        value={settings.background.angleDeg}
+                        onChange={(e) =>
+                          studioActions.updateSettings(
+                            (prev) => ({
+                              ...prev,
+                              background: {
+                                ...prev.background,
+                                presetId: 'custom',
+                                angleDeg: Number(e.target.value),
+                              },
+                            }),
+                            false
+                          )
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {settings.background.type === 'image' && (
@@ -328,7 +471,428 @@ export const InspectorPanel: React.FC = () => {
           </>
         )}
 
-        {/* ==================== TAB 2: CURSOR ==================== */}
+        {/* ==================== TAB 2: ON-SCREEN TEXT ==================== */}
+        {activeTab === 'text' && (
+          <>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => studioActions.addTextOverlayAtPlayhead()}
+                className="h-9 w-full rounded-xl bg-[#0A84FF] hover:bg-[#1E90FF] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Plus weight="bold" size={13} />
+                <span>Add On-Screen Text at Playhead</span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    studioActions.addTextOverlayAtPlayhead({
+                      text: 'Key Takeaway',
+                      fontSize: 56,
+                      fontWeight: 800,
+                      backplate: 'none',
+                      color: '#FFFFFF',
+                      shadow: true,
+                    })
+                  }
+                  className="py-1.5 px-2.5 rounded-lg bg-[#222226] hover:bg-[#2A2A30] border border-[#2E2E34] text-[11px] font-medium text-[#E4E4E7] cursor-pointer"
+                >
+                  + Clean Headline
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    studioActions.addTextOverlayAtPlayhead({
+                      text: 'Step 1 — Configure Studio',
+                      fontSize: 36,
+                      fontWeight: 700,
+                      backplate: 'pill',
+                      backgroundColor: '#0A84FF',
+                      backgroundOpacity: 0.95,
+                      color: '#FFFFFF',
+                    })
+                  }
+                  className="py-1.5 px-2.5 rounded-lg bg-[#222226] hover:bg-[#2A2A30] border border-[#2E2E34] text-[11px] font-medium text-[#E4E4E7] cursor-pointer"
+                >
+                  + Accent Pill Badge
+                </button>
+              </div>
+            </div>
+
+            {textOverlays.length === 0 ? (
+              <div className="p-4 rounded-xl bg-[#222226] border border-[#2E2E34] text-xs text-[#A1A1AA] leading-relaxed">
+                Click <strong className="text-[#F5F5F7]">Add On-Screen Text</strong> (or press{' '}
+                <code className="font-mono-code text-[#F5F5F7]">T</code>) to place titles, captions,
+                or callout badges anywhere on your video. Drag text directly on the canvas to position
+                it.
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto">
+                <span className="section-label">Timeline Text Layers ({textOverlays.length})</span>
+                {textOverlays.map((seg) => {
+                  const active = seg.id === selectedTextId;
+                  return (
+                    <div
+                      key={seg.id}
+                      onClick={() => {
+                        studioActions.selectTextOverlay(seg.id);
+                        studioActions.setPlayheadOutputMs(
+                          Math.min(seg.endMs, seg.startMs + Math.min(250, (seg.endMs - seg.startMs) / 2))
+                        );
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer ${
+                        active
+                          ? 'bg-[#1D2A3A] border-[#0A84FF] text-[#F5F5F7]'
+                          : 'bg-[#222226] border-[#2E2E34] text-[#D4D4D8] hover:border-[#4B4B57]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TextT size={13} className="text-[#FFD60A] shrink-0" />
+                        <span className="text-xs font-medium truncate">
+                          {seg.text.replace(/\r?\n/g, ' ') || 'Text'}
+                        </span>
+                      </div>
+                      <span className="font-mono-code text-[10px] text-[#A1A1AA] shrink-0">
+                        {formatTimecode(seg.startMs, false)}–{formatTimecode(seg.endMs, false)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {selectedText && (
+              <div className="p-3.5 rounded-xl bg-[#222226] border border-[#0A84FF]/45 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#F5F5F7]">Selected Text Layer</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      title="Duplicate Text Layer"
+                      onClick={() => studioActions.duplicateTextOverlay(selectedText.id)}
+                      className="text-xs text-[#A1A1AA] hover:text-[#F5F5F7] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy size={12} />
+                      <span>Duplicate</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => studioActions.deleteTextOverlay(selectedText.id)}
+                      className="text-xs text-[#FCA5A5] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash size={12} />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={selectedText.text}
+                  onChange={(e) =>
+                    studioActions.updateTextOverlay(
+                      selectedText.id,
+                      { text: e.target.value },
+                      false
+                    )
+                  }
+                  placeholder="Enter on-screen text (supports multiple lines)…"
+                  className="w-full p-2.5 rounded-lg bg-[#141417] border border-[#32323A] text-xs text-[#F5F5F7] outline-none resize-y select-text"
+                />
+
+                {/* Font Family & Weight */}
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['sans', 'Sans'],
+                      ['mono', 'Mono'],
+                      ['serif', 'Serif'],
+                    ] as Array<[OverlayFontFamily, string]>
+                  ).map(([fam, label]) => (
+                    <button
+                      key={fam}
+                      type="button"
+                      onClick={() =>
+                        studioActions.updateTextOverlay(selectedText.id, { fontFamily: fam })
+                      }
+                      className={`py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                        selectedText.fontFamily === fam
+                          ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                          : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      [500, 'Medium'],
+                      [700, 'Bold'],
+                      [800, 'Heavy'],
+                    ] as const
+                  ).map(([wt, label]) => (
+                    <button
+                      key={wt}
+                      type="button"
+                      onClick={() =>
+                        studioActions.updateTextOverlay(selectedText.id, { fontWeight: wt })
+                      }
+                      className={`py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                        selectedText.fontWeight === wt
+                          ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                          : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Font Size & Alignment */}
+                <div className="flex flex-col gap-1">
+                  <div className="flex justify-between text-xs text-[#E4E4E7]">
+                    <span>Font Size</span>
+                    <span className="font-mono-code text-[#A1A1AA]">{selectedText.fontSize} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={120}
+                    step={1}
+                    value={selectedText.fontSize}
+                    onChange={(e) =>
+                      studioActions.updateTextOverlay(
+                        selectedText.id,
+                        { fontSize: Number(e.target.value) },
+                        false
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {(['left', 'center', 'right'] as const).map((al) => (
+                    <button
+                      key={al}
+                      type="button"
+                      onClick={() =>
+                        studioActions.updateTextOverlay(selectedText.id, { textAlign: al })
+                      }
+                      className={`py-1 rounded-lg text-[11px] font-medium capitalize border cursor-pointer ${
+                        selectedText.textAlign === al
+                          ? 'bg-[#34343C] border-[#4B4B57] text-white'
+                          : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {al}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Text Color Swatches + Picker */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[#E4E4E7]">Text Color</span>
+                  <div className="flex items-center gap-1.5">
+                    {['#FFFFFF', '#111113', '#FFD60A', '#0A84FF', '#30D158', '#FF453A'].map(
+                      (col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          aria-label={`Text color ${col}`}
+                          onClick={() =>
+                            studioActions.updateTextOverlay(selectedText.id, { color: col })
+                          }
+                          style={{ backgroundColor: col }}
+                          className={`w-5 h-5 rounded-full border border-[#3F3F46] cursor-pointer ${
+                            selectedText.color.toUpperCase() === col ? 'ring-2 ring-[#0A84FF]' : ''
+                          }`}
+                        />
+                      )
+                    )}
+                    <input
+                      type="color"
+                      aria-label="Custom text color"
+                      value={
+                        selectedText.color.startsWith('#') && selectedText.color.length === 7
+                          ? selectedText.color
+                          : '#FFFFFF'
+                      }
+                      onChange={(e) =>
+                        studioActions.updateTextOverlay(
+                          selectedText.id,
+                          { color: e.target.value },
+                          false
+                        )
+                      }
+                      className="w-6 h-6 rounded bg-transparent border border-[#3F3F46] cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Backplate Style */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs text-[#E4E4E7]">Background Box</span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {(
+                      [
+                        ['glass-dark', 'Dark Card'],
+                        ['pill', 'Capsule Pill'],
+                        ['solid-accent', 'Solid Badge'],
+                        ['none', 'No Background'],
+                      ] as Array<[OverlayBackplateStyle, string]>
+                    ).map(([bp, label]) => (
+                      <button
+                        key={bp}
+                        type="button"
+                        onClick={() =>
+                          studioActions.updateTextOverlay(selectedText.id, {
+                            backplate: bp,
+                            ...(bp === 'solid-accent' && selectedText.backgroundColor === '#111116'
+                              ? { backgroundColor: '#0A84FF' }
+                              : {}),
+                          })
+                        }
+                        className={`py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                          selectedText.backplate === bp
+                            ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                            : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {selectedText.backplate !== 'none' && (
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[#D4D4D8]">Box Fill</span>
+                      <input
+                        type="color"
+                        aria-label="Text background color"
+                        value={
+                          selectedText.backgroundColor.startsWith('#') &&
+                          selectedText.backgroundColor.length === 7
+                            ? selectedText.backgroundColor
+                            : '#111116'
+                        }
+                        onChange={(e) =>
+                          studioActions.updateTextOverlay(
+                            selectedText.id,
+                            { backgroundColor: e.target.value },
+                            false
+                          )
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-[#3F3F46] cursor-pointer"
+                      />
+                    </div>
+                    <div className="flex-1 flex flex-col gap-0.5">
+                      <span className="text-[10px] text-[#A1A1AA] text-right font-mono-code">
+                        Opacity {Math.round(selectedText.backgroundOpacity * 100)}%
+                      </span>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={1}
+                        step={0.05}
+                        value={selectedText.backgroundOpacity}
+                        onChange={(e) =>
+                          studioActions.updateTextOverlay(
+                            selectedText.id,
+                            { backgroundOpacity: Number(e.target.value) },
+                            false
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Entrance Motion & Shadow */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs text-[#E4E4E7]">Motion Animation</span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        ['pop-spring', 'Spring'],
+                        ['slide-up', 'Slide'],
+                        ['fade', 'Fade'],
+                        ['none', 'None'],
+                      ] as Array<[OverlayAnimationStyle, string]>
+                    ).map(([anim, label]) => (
+                      <button
+                        key={anim}
+                        type="button"
+                        onClick={() =>
+                          studioActions.updateTextOverlay(selectedText.id, { animation: anim })
+                        }
+                        className={`py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                          selectedText.animation === anim
+                            ? 'bg-[#1D2A3A] border-[#0A84FF] text-white'
+                            : 'bg-[#18181B] border-[#2E2E34] text-[#A1A1AA]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Quick 3x3 Stage Position Presets */}
+                <div className="flex items-center justify-between pt-1 border-t border-[#323238]">
+                  <span className="text-xs text-[#D4D4D8]">Snap Position</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {[
+                      [0.2, 0.14, '↖'],
+                      [0.5, 0.14, '↑'],
+                      [0.8, 0.14, '↗'],
+                      [0.2, 0.5, '←'],
+                      [0.5, 0.5, '•'],
+                      [0.8, 0.5, '→'],
+                      [0.2, 0.86, '↙'],
+                      [0.5, 0.86, '↓'],
+                      [0.8, 0.86, '↘'],
+                    ].map(([px, py, sym], idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          studioActions.updateTextOverlay(selectedText.id, {
+                            x: px as number,
+                            y: py as number,
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-[#18181B] hover:bg-[#2E2E36] border border-[#2E2E34] text-[11px] text-[#D4D4D8] cursor-pointer"
+                      >
+                        {sym}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between text-xs text-[#E4E4E7] cursor-pointer">
+                  <span>Drop Shadow</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedText.shadow}
+                    onChange={(e) =>
+                      studioActions.updateTextOverlay(selectedText.id, { shadow: e.target.checked })
+                    }
+                    className="accent-[#0A84FF] w-4 h-4"
+                  />
+                </label>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ==================== TAB 3: CURSOR ==================== */}
         {activeTab === 'cursor' && (
           <>
             <div className="p-3.5 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-2">

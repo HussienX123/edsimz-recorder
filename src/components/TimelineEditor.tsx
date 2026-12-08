@@ -10,6 +10,7 @@ import {
   Scissors,
   SpeakerHigh,
   SpeakerSlash,
+  TextT,
   Trash,
   Waveform,
 } from '@phosphor-icons/react';
@@ -20,7 +21,7 @@ import {
   mapOutputTimeToSource,
   mapSourceTimeToOutput,
 } from '../engine/timelineMath';
-import type { AudioTrackClip } from '../shared/types';
+import type { AudioTrackClip, TextOverlaySegment } from '../shared/types';
 import { studioActions, useStudioStore } from '../store/studioStore';
 
 export const TimelineEditor: React.FC = () => {
@@ -28,10 +29,12 @@ export const TimelineEditor: React.FC = () => {
   const trimClips = useStudioStore((s) => s.trimClips);
   const zoomSegments = useStudioStore((s) => s.zoomSegments);
   const audioTracks = useStudioStore((s) => s.audioTracks);
+  const textOverlays = useStudioStore((s) => s.textOverlays);
   const playheadOutputMs = useStudioStore((s) => s.playheadOutputMs);
   const selectedZoomId = useStudioStore((s) => s.selectedZoomId);
   const selectedClipId = useStudioStore((s) => s.selectedClipId);
   const selectedAudioTrackId = useStudioStore((s) => s.selectedAudioTrackId);
+  const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const applyZooms = useStudioStore((s) => s.settings.applyZooms);
 
   const rulerLaneRef = useRef<HTMLDivElement | null>(null);
@@ -49,6 +52,11 @@ export const TimelineEditor: React.FC = () => {
   const selectedAudio = useMemo(
     () => audioTracks.find((a) => a.id === selectedAudioTrackId) || null,
     [audioTracks, selectedAudioTrackId]
+  );
+
+  const selectedText = useMemo(
+    () => textOverlays.find((t) => t.id === selectedTextId) || null,
+    [textOverlays, selectedTextId]
   );
 
   const anySolo = useMemo(() => audioTracks.some((a) => a.solo && !a.muted), [audioTracks]);
@@ -219,6 +227,52 @@ export const TimelineEditor: React.FC = () => {
       } else {
         const nextEnd = Math.max(initSrcStart + 200, Math.min(maxSrcDur, initSrcEnd + deltaMs));
         studioActions.updateAudioTrack(track.id, { sourceEndMs: nextEnd }, firstMove);
+      }
+      firstMove = false;
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startTextOverlayDrag = (
+    e: React.PointerEvent,
+    seg: TextOverlaySegment,
+    mode: 'move' | 'trim-start' | 'trim-end'
+  ) => {
+    e.stopPropagation();
+    studioActions.selectTextOverlay(seg.id);
+    const el = rulerLaneRef.current;
+    if (!el) return;
+
+    const startClientX = e.clientX;
+    const widthPx = Math.max(1, el.getBoundingClientRect().width);
+    const initStart = seg.startMs;
+    const initEnd = seg.endMs;
+    const span = Math.max(300, initEnd - initStart);
+    let firstMove = true;
+
+    const onMove = (ev: PointerEvent) => {
+      const dxPx = ev.clientX - startClientX;
+      const deltaMs = Math.round((dxPx / widthPx) * totalOutputMs);
+
+      if (mode === 'move') {
+        const nextStart = Math.max(0, Math.min(totalOutputMs - span, initStart + deltaMs));
+        studioActions.updateTextOverlay(
+          seg.id,
+          { startMs: nextStart, endMs: nextStart + span },
+          firstMove
+        );
+      } else if (mode === 'trim-start') {
+        const nextStart = Math.max(0, Math.min(initEnd - 300, initStart + deltaMs));
+        studioActions.updateTextOverlay(seg.id, { startMs: nextStart }, firstMove);
+      } else {
+        const nextEnd = Math.min(totalOutputMs, Math.max(initStart + 300, initEnd + deltaMs));
+        studioActions.updateTextOverlay(seg.id, { endMs: nextEnd }, firstMove);
       }
       firstMove = false;
     };
@@ -408,9 +462,42 @@ export const TimelineEditor: React.FC = () => {
               </button>
             </div>
           )}
+          {selectedText && (
+            <div className="ml-2 pl-2.5 border-l border-[#2E2E34] flex items-center gap-1.5 shrink-0">
+              <TextT weight="bold" size={12} className="text-[#FFD60A] shrink-0" />
+              <input
+                type="text"
+                value={selectedText.text.replace(/\r?\n/g, ' ')}
+                onChange={(e) =>
+                  studioActions.updateTextOverlay(selectedText.id, { text: e.target.value }, false)
+                }
+                placeholder="On-screen text…"
+                className="h-6 w-36 px-2 rounded bg-[#222226] border border-[#34343C] text-[11px] text-[#F5F5F7] outline-none select-text"
+              />
+              <button
+                type="button"
+                aria-label="Delete selected text overlay"
+                title="Delete Text Overlay (Del)"
+                onClick={() => studioActions.deleteTextOverlay(selectedText.id)}
+                className="h-6 px-1.5 rounded hover:bg-[#3A2020] text-[#A1A1AA] hover:text-[#FCA5A5] flex items-center cursor-pointer"
+              >
+                <Trash size={12} />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            title="Add On-Screen Text at Playhead (T)"
+            onClick={() => studioActions.addTextOverlayAtPlayhead()}
+            className="h-7 px-2.5 rounded-md bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#F5F5F7] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <TextT weight="bold" size={13} className="text-[#FFD60A]" />
+            <span>Add Text</span>
+          </button>
+
           <label
             title="Import MP3, WAV, M4A, or OGG audio track"
             className="h-7 px-2.5 rounded-md bg-[#26262B] hover:bg-[#303036] border border-[#34343B] text-xs font-medium text-[#F5F5F7] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -464,6 +551,21 @@ export const TimelineEditor: React.FC = () => {
               <div className="h-9 px-2 rounded-lg bg-[#202024] flex items-center gap-2">
                 <MagnifyingGlassPlus size={13} className="text-[#0A84FF] shrink-0" />
                 <span className="text-xs font-medium text-[#E4E4E7] truncate">Zooms</span>
+              </div>
+
+              <div className="h-9 px-2 rounded-lg bg-[#202024] flex items-center justify-between gap-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TextT weight="bold" size={13} className="text-[#FFD60A] shrink-0" />
+                  <span className="text-xs font-medium text-[#E4E4E7] truncate">Text</span>
+                </div>
+                <button
+                  type="button"
+                  title="Add Text at Playhead"
+                  onClick={() => studioActions.addTextOverlayAtPlayhead()}
+                  className="w-5 h-5 rounded bg-[#2C2C31] hover:bg-[#383840] text-[#D4D4D8] flex items-center justify-center cursor-pointer"
+                >
+                  <Plus size={11} />
+                </button>
               </div>
 
               {audioTracks.map((track) => {
@@ -677,6 +779,65 @@ export const TimelineEditor: React.FC = () => {
                         onPointerDown={(e) =>
                           startZoomDrag(e, zoom.id, 'trim-end', zoom.startMs, zoom.endMs)
                         }
+                        className="absolute right-0 top-0 bottom-0 w-2 hover:bg-white/30 cursor-ew-resize"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* On-Screen Text Overlays Lane */}
+              <div
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  studioActions.setPlayheadOutputMs(clientXToOutputMs(e.clientX));
+                  studioActions.addTextOverlayAtPlayhead();
+                }}
+                className="h-9 relative rounded-lg bg-[#1A1A1F] border border-[#27272E]"
+              >
+                {textOverlays.length === 0 && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span className="text-[11px] text-[#71717A]">
+                      Double-click or press Add Text (T) to place on-screen titles or callouts
+                    </span>
+                  </div>
+                )}
+
+                {textOverlays.map((seg) => {
+                  const selected = seg.id === selectedTextId;
+                  const leftPct = Math.min(99, Math.max(0, (seg.startMs / totalOutputMs) * 100));
+                  const widthPct = Math.max(
+                    1.5,
+                    Math.min(100 - leftPct, ((seg.endMs - seg.startMs) / totalOutputMs) * 100)
+                  );
+                  return (
+                    <div
+                      key={seg.id}
+                      onPointerDown={(e) => {
+                        startTextOverlayDrag(e, seg, 'move');
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        studioActions.selectTextOverlay(seg.id);
+                      }}
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                      className={`absolute top-0.5 bottom-0.5 rounded-md border flex items-center justify-between px-2.5 cursor-grab active:cursor-grabbing overflow-hidden ${
+                        selected
+                          ? 'bg-[#8A6D10] border-[#FFD60A] text-white'
+                          : 'bg-[#2C2512] border-[#FFD60A]/55 text-[#FDE68A] hover:bg-[#382F16]'
+                      }`}
+                    >
+                      <div
+                        title="Drag to trim text start"
+                        onPointerDown={(e) => startTextOverlayDrag(e, seg, 'trim-start')}
+                        className="absolute left-0 top-0 bottom-0 w-2 hover:bg-white/30 cursor-ew-resize"
+                      />
+                      <span className="text-[11px] font-semibold truncate pointer-events-none">
+                        {seg.text.replace(/\r?\n/g, ' ') || 'Text'}
+                      </span>
+                      <div
+                        title="Drag to trim text end"
+                        onPointerDown={(e) => startTextOverlayDrag(e, seg, 'trim-end')}
                         className="absolute right-0 top-0 bottom-0 w-2 hover:bg-white/30 cursor-ew-resize"
                       />
                     </div>

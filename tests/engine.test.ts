@@ -8,6 +8,7 @@ import {
   updateDeadzoneCageGoal,
 } from '../src/engine/cameraCage';
 import { computeOutputDimensions } from '../src/engine/compositor';
+import { backgroundConfigToCss, CURATED_BACKGROUNDS } from '../src/engine/presets';
 import { computeTimelineTimeMs } from '../src/engine/recorderSession';
 import { buildSmoothedCursorTrack, SecondOrderDamper } from '../src/engine/spring';
 import {
@@ -18,6 +19,7 @@ import {
   splitClipAtOutputTime,
 } from '../src/engine/timelineMath';
 import type { MouseTelemetryEvent } from '../src/shared/types';
+import { studioActions } from '../src/store/studioStore';
 
 describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine', () => {
   it('converges analytically in SecondOrderDamper across large and small steps', () => {
@@ -174,5 +176,51 @@ describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine'
       'nord',
       'daylight',
     ]);
+  });
+
+  it('exposes rich gradient, mesh, and solid studio backdrops and manages video & screenshot on-screen text with undo/redo', () => {
+    const gradientPresets = CURATED_BACKGROUNDS.filter((b) => b.category === 'gradient');
+    const solidPresets = CURATED_BACKGROUNDS.filter((b) => b.category === 'solid');
+    expect(gradientPresets.length).toBeGreaterThanOrEqual(10);
+    expect(solidPresets.length).toBeGreaterThanOrEqual(4);
+
+    const meshCss = backgroundConfigToCss(CURATED_BACKGROUNDS[0].config);
+    const linearCss = backgroundConfigToCss(CURATED_BACKGROUNDS[1].config);
+    expect(meshCss).toContain('radial-gradient');
+    expect(linearCss).toContain('linear-gradient');
+
+    // Video on-screen text overlay lifecycle + undo/redo
+    const txtId = studioActions.addTextOverlayAtPlayhead({
+      text: 'Hello Video Stage',
+      fontSize: 52,
+    });
+    expect(studioActions.getState().textOverlays).toHaveLength(1);
+    expect(studioActions.getState().textOverlays[0].text).toBe('Hello Video Stage');
+
+    studioActions.updateTextOverlay(txtId, { text: 'Updated Callout', x: 0.35, y: 0.25 });
+    expect(studioActions.getState().textOverlays[0].text).toBe('Updated Callout');
+    expect(studioActions.getState().textOverlays[0].x).toBe(0.35);
+
+    studioActions.undo();
+    expect(studioActions.getState().textOverlays[0].text).toBe('Hello Video Stage');
+
+    studioActions.redo();
+    expect(studioActions.getState().textOverlays[0].text).toBe('Updated Callout');
+
+    studioActions.deleteTextOverlay(txtId);
+    expect(studioActions.getState().textOverlays).toHaveLength(0);
+
+    // Screenshot on-screen text overlay lifecycle
+    const snapTxtId = studioActions.addSnapshotTextOverlay({ label: 'Screenshot Banner' });
+    expect(
+      studioActions.getState().snapshotAnnotations.some((a) => a.id === snapTxtId && a.kind === 'text')
+    ).toBe(true);
+    studioActions.updateSnapshotAnnotation(snapTxtId, { label: 'Moved Banner', x1: 0.6, y1: 0.2 });
+    const updatedSnap = studioActions
+      .getState()
+      .snapshotAnnotations.find((a) => a.id === snapTxtId);
+    expect(updatedSnap?.label).toBe('Moved Banner');
+    studioActions.deleteSnapshotAnnotation(snapTxtId);
+    expect(studioActions.getState().snapshotAnnotations).toHaveLength(0);
   });
 });

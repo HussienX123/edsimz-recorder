@@ -15,6 +15,7 @@ import type {
   SnapshotAnnotation,
   SnapshotStudioSettings,
   StudioStyleSettings,
+  TextOverlaySegment,
   TrimClipSegment,
   ZoomDepthPreset,
   ZoomSegment,
@@ -25,6 +26,7 @@ interface UndoableSnapshot {
   zoomSegments: ZoomSegment[];
   trimClips: TrimClipSegment[];
   audioTracks: AudioTrackClip[];
+  textOverlays: TextOverlaySegment[];
 }
 
 export const DEFAULT_SNAPSHOT_SETTINGS: SnapshotStudioSettings = {
@@ -75,12 +77,14 @@ export interface StudioState {
   zoomSegments: ZoomSegment[];
   trimClips: TrimClipSegment[];
   audioTracks: AudioTrackClip[];
+  textOverlays: TextOverlaySegment[];
 
   playheadOutputMs: number;
   isPlaying: boolean;
   selectedZoomId: string | null;
   selectedClipId: string | null;
   selectedAudioTrackId: string | null;
+  selectedTextId: string | null;
   pickingManualZoomTarget: boolean;
   showCageDebug: boolean;
 
@@ -90,6 +94,7 @@ export interface StudioState {
   snapshotSourceHeight: number;
   snapshotSettings: SnapshotStudioSettings;
   snapshotAnnotations: SnapshotAnnotation[];
+  selectedSnapshotAnnotationId: string | null;
 
   undoStack: UndoableSnapshot[];
   redoStack: UndoableSnapshot[];
@@ -113,12 +118,14 @@ const initialState: StudioState = {
   zoomSegments: [],
   trimClips: [],
   audioTracks: [],
+  textOverlays: [],
 
   playheadOutputMs: 0,
   isPlaying: false,
   selectedZoomId: null,
   selectedClipId: null,
   selectedAudioTrackId: null,
+  selectedTextId: null,
   pickingManualZoomTarget: false,
   showCageDebug: false,
 
@@ -127,6 +134,7 @@ const initialState: StudioState = {
   snapshotSourceHeight: 960,
   snapshotSettings: structuredClone(DEFAULT_SNAPSHOT_SETTINGS),
   snapshotAnnotations: [],
+  selectedSnapshotAnnotationId: null,
 
   undoStack: [],
   redoStack: [],
@@ -152,6 +160,7 @@ function makeSnapshot(s: StudioState): UndoableSnapshot {
     zoomSegments: structuredClone(s.zoomSegments),
     trimClips: structuredClone(s.trimClips),
     audioTracks: cloneAudioTrackMeta(s.audioTracks),
+    textOverlays: structuredClone(s.textOverlays),
   };
 }
 
@@ -331,11 +340,13 @@ export const studioActions = {
       zoomSegments: autoZooms,
       trimClips: clips,
       audioTracks: initialAudioTracks,
+      textOverlays: [],
       playheadOutputMs: 0,
       isPlaying: false,
       selectedZoomId: autoZooms[0]?.id ?? null,
       selectedClipId: clips[0]?.id ?? null,
       selectedAudioTrackId: initialAudioTracks[0]?.id ?? null,
+      selectedTextId: null,
       pickingManualZoomTarget: false,
       undoStack: [],
       redoStack: [],
@@ -574,15 +585,84 @@ export const studioActions = {
     state = {
       ...state,
       snapshotAnnotations: [...state.snapshotAnnotations, ann],
+      selectedSnapshotAnnotationId: ann.id,
+    };
+    emit();
+  },
+
+  addSnapshotTextOverlay: (preset?: Partial<SnapshotAnnotation>): string => {
+    const id = `snap-txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const count = state.snapshotAnnotations.filter((a) => a.kind === 'text').length;
+    const offsetY = Math.min(0.84, 0.16 + count * 0.09);
+    const newAnn: SnapshotAnnotation = {
+      id,
+      kind: 'text',
+      coordSpace: 'canvas',
+      x1: 0.5,
+      y1: offsetY,
+      x2: 0.5,
+      y2: offsetY,
+      color: '#0A84FF',
+      label: 'On-Screen Text',
+      fontSize: 34,
+      fontFamily: 'sans',
+      fontWeight: 700,
+      textAlign: 'center',
+      textColor: '#FFFFFF',
+      backplate: 'glass-dark',
+      backgroundColor: '#111116',
+      backgroundOpacity: 0.86,
+      shadow: true,
+      ...preset,
+    };
+    state = {
+      ...state,
+      snapshotAnnotations: [...state.snapshotAnnotations, newAnn],
+      selectedSnapshotAnnotationId: id,
+    };
+    emit();
+    return id;
+  },
+
+  selectSnapshotAnnotation: (annId: string | null): void => {
+    state = {
+      ...state,
+      selectedSnapshotAnnotationId: annId,
+    };
+    emit();
+  },
+
+  updateSnapshotAnnotation: (annId: string, patch: Partial<SnapshotAnnotation>): void => {
+    state = {
+      ...state,
+      snapshotAnnotations: state.snapshotAnnotations.map((a) =>
+        a.id === annId ? { ...a, ...patch } : a
+      ),
+    };
+    emit();
+  },
+
+  deleteSnapshotAnnotation: (annId: string): void => {
+    const next = state.snapshotAnnotations.filter((a) => a.id !== annId);
+    state = {
+      ...state,
+      snapshotAnnotations: next,
+      selectedSnapshotAnnotationId:
+        state.selectedSnapshotAnnotationId === annId ? null : state.selectedSnapshotAnnotationId,
     };
     emit();
   },
 
   deleteLastSnapshotAnnotation: (): void => {
     if (state.snapshotAnnotations.length === 0) return;
+    const removed = state.snapshotAnnotations[state.snapshotAnnotations.length - 1];
     state = {
       ...state,
       snapshotAnnotations: state.snapshotAnnotations.slice(0, -1),
+      selectedSnapshotAnnotationId:
+        state.selectedSnapshotAnnotationId === removed.id
+          ? null
+          : state.selectedSnapshotAnnotationId,
     };
     emit();
   },
@@ -591,6 +671,7 @@ export const studioActions = {
     state = {
       ...state,
       snapshotAnnotations: [],
+      selectedSnapshotAnnotationId: null,
     };
     emit();
   },
@@ -661,6 +742,120 @@ export const studioActions = {
       ...state,
       selectedZoomId: zoomId,
       pickingManualZoomTarget: false,
+    };
+    emit();
+  },
+
+  selectTextOverlay: (textId: string | null): void => {
+    state = {
+      ...state,
+      selectedTextId: textId,
+      pickingManualZoomTarget: false,
+    };
+    emit();
+  },
+
+  addTextOverlayAtPlayhead: (preset?: Partial<TextOverlaySegment>): string => {
+    const totalOut = Math.max(1000, getTotalOutputDurationMs(state.trimClips));
+    const startMs = Math.max(0, Math.min(totalOut - 500, Math.round(state.playheadOutputMs)));
+    const endMs = Math.min(totalOut, Math.max(startMs + 500, startMs + 3000));
+    const id = `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+
+    // Slightly offset stacked text overlays created at the same timestamp so they don't hide each other
+    const activeCount = state.textOverlays.filter(
+      (t) => state.playheadOutputMs >= t.startMs && state.playheadOutputMs <= t.endMs
+    ).length;
+    const defaultY = Math.min(0.86, 0.16 + activeCount * 0.1);
+
+    const newOverlay: TextOverlaySegment = {
+      id,
+      text: 'On-Screen Text',
+      startMs,
+      endMs,
+      x: 0.5,
+      y: defaultY,
+      fontSize: 44,
+      fontWeight: 700,
+      fontFamily: 'sans',
+      textAlign: 'center',
+      color: '#FFFFFF',
+      backplate: 'glass-dark',
+      backgroundColor: '#111116',
+      backgroundOpacity: 0.86,
+      shadow: true,
+      animation: 'pop-spring',
+      ...preset,
+    };
+
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      textOverlays: [...state.textOverlays, newOverlay].sort((a, b) => a.startMs - b.startMs),
+      selectedTextId: id,
+    };
+    emit();
+    return id;
+  },
+
+  updateTextOverlay: (
+    textId: string,
+    patch: Partial<TextOverlaySegment>,
+    recordUndo = true
+  ): void => {
+    const history = recordUndo ? pushUndoHistory(state) : {};
+    const next = state.textOverlays
+      .map((t) => {
+        if (t.id !== textId) return t;
+        const updated = { ...t, ...patch };
+        if (updated.endMs - updated.startMs < 300) {
+          updated.endMs = updated.startMs + 300;
+        }
+        updated.x = Math.min(0.98, Math.max(0.02, updated.x));
+        updated.y = Math.min(0.96, Math.max(0.04, updated.y));
+        return updated;
+      })
+      .sort((a, b) => a.startMs - b.startMs);
+
+    state = {
+      ...state,
+      ...history,
+      textOverlays: next,
+    };
+    emit();
+  },
+
+  duplicateTextOverlay: (textId: string): void => {
+    const orig = state.textOverlays.find((t) => t.id === textId);
+    if (!orig) return;
+    const totalOut = Math.max(1000, getTotalOutputDurationMs(state.trimClips));
+    const span = orig.endMs - orig.startMs;
+    const nextStart = Math.min(Math.max(0, totalOut - span), orig.endMs + 150);
+    const copy: TextOverlaySegment = {
+      ...structuredClone(orig),
+      id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      startMs: nextStart,
+      endMs: Math.min(totalOut, nextStart + span),
+      y: Math.min(0.92, orig.y + 0.06),
+    };
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      textOverlays: [...state.textOverlays, copy].sort((a, b) => a.startMs - b.startMs),
+      selectedTextId: copy.id,
+    };
+    emit();
+  },
+
+  deleteTextOverlay: (textId: string): void => {
+    const history = pushUndoHistory(state);
+    const next = state.textOverlays.filter((t) => t.id !== textId);
+    state = {
+      ...state,
+      ...history,
+      textOverlays: next,
+      selectedTextId: state.selectedTextId === textId ? next[0]?.id ?? null : state.selectedTextId,
     };
     emit();
   },
@@ -856,6 +1051,7 @@ export const studioActions = {
       zoomSegments: prev.zoomSegments,
       trimClips: prev.trimClips,
       audioTracks: prev.audioTracks,
+      textOverlays: prev.textOverlays,
       undoStack: state.undoStack.slice(0, -1),
       redoStack: [...state.redoStack, currentSnap],
     };
@@ -872,6 +1068,7 @@ export const studioActions = {
       zoomSegments: next.zoomSegments,
       trimClips: next.trimClips,
       audioTracks: next.audioTracks,
+      textOverlays: next.textOverlays,
       undoStack: [...state.undoStack, currentSnap],
       redoStack: state.redoStack.slice(0, -1),
     };

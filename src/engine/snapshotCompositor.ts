@@ -3,7 +3,12 @@ import type {
   SnapshotCodeTheme,
   SnapshotStudioSettings,
 } from '../shared/types';
-import { drawBackgroundStage, drawWindowChromeHeader } from './compositor';
+import {
+  drawBackgroundStage,
+  drawStyledTextOverlayBlock,
+  drawWindowChromeHeader,
+  type RenderedTextOverlayBox,
+} from './compositor';
 
 export interface CodeThemePalette {
   name: string;
@@ -466,12 +471,14 @@ export interface SnapshotLayoutMetrics {
   contentY: number;
   contentW: number;
   contentH: number;
+  renderedTextBoxes: RenderedTextOverlayBox[];
 }
 
 export interface RenderSnapshotParams {
   canvas: HTMLCanvasElement;
   settings: SnapshotStudioSettings;
   annotations: SnapshotAnnotation[];
+  selectedAnnotationId?: string | null;
   sourceImage: HTMLImageElement | HTMLCanvasElement | null;
   wallpaperImage: HTMLImageElement | null;
   /** True when rendering final PNG/WebP file (keeps alpha=0 when transparentBackground is enabled) */
@@ -486,6 +493,7 @@ export function renderSnapshotComposition(
     canvas,
     settings,
     annotations,
+    selectedAnnotationId = null,
     sourceImage,
     wallpaperImage,
     forExport,
@@ -709,10 +717,13 @@ export function renderSnapshotComposition(
     );
   }
 
-  if (annotations.length > 0) {
+  const innerCardAnnotations = annotations.filter((a) => a.kind !== 'text');
+  const textAnnotations = annotations.filter((a) => a.kind === 'text');
+
+  if (innerCardAnnotations.length > 0) {
     drawAnnotationsOnContent(
       ctx,
-      annotations,
+      innerCardAnnotations,
       contentX,
       contentY,
       drawContentW,
@@ -737,11 +748,40 @@ export function renderSnapshotComposition(
     ctx.restore();
   }
 
-  // 5. Optional Watermark / Creator Signature Pill
+  // 5. Full-Stage On-Screen Text Overlays (movable anywhere on screenshot, code card, or gradient stage!)
+  const renderedTextBoxes: RenderedTextOverlayBox[] = [];
+  if (textAnnotations.length > 0) {
+    for (const ann of textAnnotations) {
+      const isCanvasCoords = ann.coordSpace === 'canvas';
+      const cx = isCanvasCoords ? ann.x1 * outW : contentX + ann.x1 * drawContentW;
+      const cy = isCanvasCoords ? ann.y1 * outH : contentY + ann.y1 * drawContentH;
+      const box = drawStyledTextOverlayBlock({
+        ctx,
+        id: ann.id,
+        text: ann.label || 'Text',
+        centerX: cx,
+        centerY: cy,
+        fontSizePx: (ann.fontSize ?? 32) * uiScale,
+        fontWeight: ann.fontWeight ?? 700,
+        fontFamily: ann.fontFamily ?? 'sans',
+        textAlign: ann.textAlign ?? 'center',
+        color: ann.textColor || '#FFFFFF',
+        backplate: ann.backplate ?? 'glass-dark',
+        backgroundColor: ann.backgroundColor || '#111116',
+        backgroundOpacity: ann.backgroundOpacity ?? 0.86,
+        shadow: ann.shadow ?? true,
+        uiScale,
+        isSelected: !forExport && selectedAnnotationId === ann.id,
+      });
+      renderedTextBoxes.push(box);
+    }
+  }
+
+  // 6. Optional Watermark / Creator Signature Pill
   if (settings.watermarkText.trim()) {
     ctx.save();
     const fontPx = Math.round(14 * uiScale);
-    ctx.font = `600 ${fontPx}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
     const txt = settings.watermarkText.trim();
     const tw = ctx.measureText(txt).width;
     const px = 14 * uiScale;
@@ -773,5 +813,6 @@ export function renderSnapshotComposition(
     contentY,
     contentW: drawContentW,
     contentH: drawContentH,
+    renderedTextBoxes,
   };
 }

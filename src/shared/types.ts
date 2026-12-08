@@ -87,6 +87,33 @@ export interface TrimClipSegment {
   muted?: boolean;
 }
 
+export type OverlayFontFamily = 'sans' | 'mono' | 'serif';
+export type OverlayBackplateStyle = 'glass-dark' | 'pill' | 'solid-accent' | 'none';
+export type OverlayAnimationStyle = 'pop-spring' | 'slide-up' | 'fade' | 'none';
+
+export interface TextOverlaySegment {
+  id: string;
+  text: string;
+  /** Start time on the edited output timeline (ms) */
+  startMs: number;
+  /** End time on the edited output timeline (ms) */
+  endMs: number;
+  /** Normalized [0..1] center position on the output stage (outW × outH) */
+  x: number;
+  y: number;
+  /** Font size in reference 1080p pixels (18 .. 128) */
+  fontSize: number;
+  fontWeight: 500 | 600 | 700 | 800;
+  fontFamily: OverlayFontFamily;
+  textAlign: 'left' | 'center' | 'right';
+  color: string;
+  backplate: OverlayBackplateStyle;
+  backgroundColor: string;
+  backgroundOpacity: number;
+  shadow: boolean;
+  animation: OverlayAnimationStyle;
+}
+
 export type AudioTrackKind = 'system' | 'mic' | 'custom';
 
 export interface AudioTrackClip {
@@ -284,13 +311,24 @@ export type SnapshotAnnotationKind = 'arrow' | 'rect' | 'badge' | 'redact' | 'te
 export interface SnapshotAnnotation {
   id: string;
   kind: SnapshotAnnotationKind;
-  /** Normalized [0..1] coordinates relative to the inner content card */
+  /** Normalized [0..1] coordinates (relative to inner content card, or full canvas when coordSpace === 'canvas') */
   x1: number;
   y1: number;
   x2: number;
   y2: number;
   color: string;
   label?: string;
+  /** Optional extended styling for rich On-Screen Text overlays */
+  coordSpace?: 'content' | 'canvas';
+  fontSize?: number;
+  fontFamily?: OverlayFontFamily;
+  fontWeight?: 500 | 600 | 700 | 800;
+  textAlign?: 'left' | 'center' | 'right';
+  textColor?: string;
+  backplate?: OverlayBackplateStyle;
+  backgroundColor?: string;
+  backgroundOpacity?: number;
+  shadow?: boolean;
 }
 
 export interface SnapshotStudioSettings {
