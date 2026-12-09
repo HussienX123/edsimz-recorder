@@ -34,22 +34,6 @@ export const App: React.FC = () => {
   const isHudWindow = hashRoute.startsWith('#/hud');
   const isSnipWindow = hashRoute.startsWith('#/snip');
 
-  // Defer shortcut sync & background workspace pre-warm until after initial paint
-  useEffect(() => {
-    if (isHudWindow || isSnipWindow) return;
-    const syncTimer = window.setTimeout(() => {
-      studioActions.syncShortcutsToElectron();
-    }, 550);
-    const warmTimer = window.setTimeout(() => {
-      void import('./components/SnapshotStudio');
-      void import('./components/EditorWorkspace');
-    }, 1100);
-    return () => {
-      window.clearTimeout(syncTimer);
-      window.clearTimeout(warmTimer);
-    };
-  }, [isHudWindow, isSnipWindow]);
-
   // Global OS-wide shortcut & HUD command listeners (active across ALL views & when minimized!)
   useEffect(() => {
     if (isHudWindow || isSnipWindow || !window.edsimz) return;

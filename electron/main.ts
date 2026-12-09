@@ -37,6 +37,12 @@ const IS_LINUX = process.platform === 'linux';
 // Prevent Chromium background timer throttling so 60fps capture never drops to 30fps
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+// Windows hybrid-GPU laptops (Intel/AMD iGPU + NVIDIA dGPU) stall CrGpuMain for 350-750 ms compiling
+// ANGLE D3D11 Skia tile shaders on launch; CPU tile rasterization eliminates startup UI jank while
+// keeping hardware GPU compositing, Canvas2D, and WebCodecs 4K H.264 video encode/decode 100% enabled.
+if (IS_WIN) {
+  app.commandLine.appendSwitch('disable-gpu-rasterization');
+}
 // Linux: enable PipeWire screen capture so recording works on Wayland desktops (GNOME/KDE) as well as X11
 app.commandLine.appendSwitch(
   'enable-features',
@@ -1037,6 +1043,7 @@ function createMainWindow(): void {
     minHeight: 720,
     title: 'EdSimz Recorder',
     icon: iconPath,
+    show: false,
     backgroundColor: '#111113',
     autoHideMenuBar: true,
     webPreferences: {
@@ -1046,6 +1053,21 @@ function createMainWindow(): void {
       backgroundThrottling: false,
     },
   });
+
+  let revealed = false;
+  const revealMainWindow = () => {
+    if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
+    revealed = true;
+    mainWindow.show();
+    // Start native thumbnail + WASAPI warm-up right AFTER first frame renders so GDI/DWM
+    // never contends with Chromium's initial GPU/D3D11 shader & swapchain setup!
+    setTimeout(() => {
+      void warmStartupNativeCache();
+    }, 20);
+  };
+
+  mainWindow.once('ready-to-show', revealMainWindow);
+  setTimeout(revealMainWindow, 900);
 
   loadRoute(mainWindow);
 
@@ -2947,10 +2969,6 @@ function registerIpcHandlers(): void {
 app.whenReady().then(() => {
   const tAppReadyMs = Math.round(performance.now() - bootT0);
 
-  // Kick off precompiled native helper (`startup-init`) immediately on a background OS thread
-  // so live multi-monitor thumbnails + WASAPI audio outputs finish BEFORE React even mounts!
-  const warmPromise = warmStartupNativeCache();
-
   session.defaultSession.setDisplayMediaRequestHandler(
     async (_request, callback) => {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
@@ -2997,7 +3015,7 @@ app.whenReady().then(() => {
         })
       `);
       const tUiDisplaysVisibleMs = Math.round(performance.now() - bootT0);
-      await warmPromise;
+      await warmStartupNativeCache();
       await win.webContents.executeJavaScript(`
         new Promise((resolve) => {
           const check = () => {

@@ -14,7 +14,6 @@ import {
 } from '@phosphor-icons/react';
 import { scaleForZoomDepth } from '../engine/autoZoom';
 import { isVideoCropped, sanitizeVideoCrop } from '../engine/compositor';
-import { runDeterministicStudioExport } from '../engine/exporter';
 import { backgroundConfigToCss, CURATED_BACKGROUNDS } from '../engine/presets';
 import { formatTimecode } from '../engine/timelineMath';
 import type {
@@ -100,6 +99,7 @@ export const InspectorPanel: React.FC = () => {
     abortExportRef.current = ac;
 
     try {
+      const { runDeterministicStudioExport } = await import('../engine/exporter');
       const res = await runDeterministicStudioExport({
         projectName,
         screenVideoUrl,

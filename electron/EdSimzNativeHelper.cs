@@ -78,6 +78,15 @@ namespace EdSimzNative
         [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO pci);
         [DllImport("user32.dll")] public static extern IntPtr LoadCursor(IntPtr hInstance, int lpCursorName);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("gdi32.dll")] public static extern int SetStretchBltMode(IntPtr hdc, int mode);
+        [DllImport("gdi32.dll")]
+        public static extern bool StretchBlt(
+            IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest,
+            IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc,
+            int rop
+        );
 
         public static void EnablePerMonitorV2()
         {
@@ -166,28 +175,41 @@ namespace EdSimzNative
 
         private static Bitmap CaptureThumbBitmap(int sx, int sy, int sw, int sh, int targetW)
         {
+            IntPtr srcDc = IntPtr.Zero;
             try
             {
                 int thW = Math.Max(64, targetW);
                 int thH = Math.Max(36, (int)Math.Round(thW * (sh / (double)Math.Max(1, sw))));
-                using (var full = new Bitmap(sw, sh, PixelFormat.Format32bppArgb))
+                var thumb = new Bitmap(thW, thH, PixelFormat.Format24bppRgb);
+                srcDc = Win32.GetDC(IntPtr.Zero);
+                if (srcDc != IntPtr.Zero)
                 {
-                    using (var g1 = Graphics.FromImage(full))
+                    using (var g = Graphics.FromImage(thumb))
                     {
-                        g1.CopyFromScreen(sx, sy, 0, 0, new Size(sw, sh), CopyPixelOperation.SourceCopy);
-                    }
-                    var thumb = new Bitmap(thW, thH, PixelFormat.Format24bppRgb);
-                    using (var g2 = Graphics.FromImage(thumb))
-                    {
-                        g2.InterpolationMode = InterpolationMode.Bilinear;
-                        g2.DrawImage(full, 0, 0, thW, thH);
+                        IntPtr destDc = g.GetHdc();
+                        try
+                        {
+                            // Direct HALFTONE StretchBlt straight into tiny thumbnail (skips 8.3 MB full-screen bitmap copy!)
+                            Win32.SetStretchBltMode(destDc, 4);
+                            Win32.StretchBlt(destDc, 0, 0, thW, thH, srcDc, sx, sy, sw, sh, 0x00CC0020);
+                        }
+                        finally
+                        {
+                            g.ReleaseHdc(destDc);
+                        }
                     }
                     return thumb;
                 }
+                thumb.Dispose();
+                return null;
             }
             catch
             {
                 return null;
+            }
+            finally
+            {
+                if (srcDc != IntPtr.Zero) Win32.ReleaseDC(IntPtr.Zero, srcDc);
             }
         }
 

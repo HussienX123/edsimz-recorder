@@ -55,8 +55,10 @@ export const RecorderSetup: React.FC = () => {
 
   const camPreviewRef = useRef<HTMLVideoElement | null>(null);
   const windowsLoadedRef = useRef(false);
+  const mediaProbedRef = useRef(false);
 
   const probeBrowserMediaDevices = useCallback(async () => {
+    mediaProbedRef.current = true;
     try {
       if (navigator.mediaDevices?.enumerateDevices) {
         const devs = await navigator.mediaDevices.enumerateDevices();
@@ -163,10 +165,17 @@ export const RecorderSetup: React.FC = () => {
     [refreshSystemAudio, probeBrowserMediaDevices]
   );
 
-  // Instant non-blocking startup hydration:
-  // 1) < 1 ms synchronous Electron display metadata so all Display cards render on Frame 1
-  // 2) ~60-110 ms off-thread live display thumbnails + WASAPI audio devices from pre-warmed native helper
-  // 3) Deferred camera driver probe (150 ms) after first paint; Window thumbnails load lazily on tab click
+  const ensureMediaDevicesProbed = useCallback(() => {
+    if (!mediaProbedRef.current) {
+      void probeBrowserMediaDevices();
+    }
+  }, [probeBrowserMediaDevices]);
+
+  // Zero-lag startup hydration:
+  // 1) < 2 ms synchronous Electron display metadata so all Display cards render on Frame 1
+  // 2) Live display thumbnails + WASAPI audio devices hydrate off-thread right after first paint
+  // 3) NEVER spawn Chromium's heavy VideoCaptureService / AudioService (`enumerateDevices`) on boot
+  //    unless Camera/Mic is enabled or the user opens the Camera/Mic selector!
   useEffect(() => {
     let cancelled = false;
 
@@ -182,22 +191,43 @@ export const RecorderSetup: React.FC = () => {
           .catch(() => {});
       }
 
-      void refreshSources({ includeWindows: false });
-      void refreshSystemAudio(false);
+      // Let first paint complete cleanly before hydrating live JPEG thumbnails & WASAPI audio list
+      const hydrateTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          void refreshSources({ includeWindows: false });
+          void refreshSystemAudio(false);
+        }
+      }, 60);
+
+      // On macOS/Linux (or if user already enabled a camera/mic), probe media devices lazily after settle
+      const platform = window.edsimz.platform;
+      const prefsNow = studioActions.getState().capturePrefs;
+      const needsImmediateMediaProbe =
+        (platform && platform !== 'win32') ||
+        prefsNow.selectedCamId !== 'none' ||
+        prefsNow.selectedMicId !== 'none';
+
+      const mediaTimer = needsImmediateMediaProbe
+        ? window.setTimeout(() => {
+            if (!cancelled) void probeBrowserMediaDevices();
+          }, 500)
+        : null;
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(hydrateTimer);
+        if (mediaTimer !== null) window.clearTimeout(mediaTimer);
+      };
     } else {
       void refreshSources({ includeWindows: false });
+      const mediaTimer = window.setTimeout(() => {
+        if (!cancelled) void probeBrowserMediaDevices();
+      }, 500);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(mediaTimer);
+      };
     }
-
-    const mediaTimer = window.setTimeout(() => {
-      if (!cancelled) {
-        void probeBrowserMediaDevices();
-      }
-    }, 150);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(mediaTimer);
-    };
   }, [refreshSources, refreshSystemAudio, probeBrowserMediaDevices]);
 
   // Load Window thumbnails on demand as soon as the user switches to "Windows" or "All"
@@ -541,6 +571,8 @@ export const RecorderSetup: React.FC = () => {
               <select
                 disabled={Boolean(activeController)}
                 value={selectedCamId}
+                onFocus={ensureMediaDevicesProbed}
+                onPointerDown={ensureMediaDevicesProbed}
                 onChange={(e) => studioActions.updateCapturePrefs({ selectedCamId: e.target.value })}
                 className="h-9 px-2.5 rounded-lg bg-[#222226] border border-[#32323A] text-xs text-[#F5F5F7] outline-none"
               >
@@ -575,6 +607,8 @@ export const RecorderSetup: React.FC = () => {
               <select
                 disabled={Boolean(activeController)}
                 value={selectedMicId}
+                onFocus={ensureMediaDevicesProbed}
+                onPointerDown={ensureMediaDevicesProbed}
                 onChange={(e) => studioActions.updateCapturePrefs({ selectedMicId: e.target.value })}
                 className="h-9 px-2.5 rounded-lg bg-[#222226] border border-[#32323A] text-xs text-[#F5F5F7] outline-none"
               >
