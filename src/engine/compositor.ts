@@ -7,17 +7,123 @@ import type {
   OverlayFontFamily,
   StudioStyleSettings,
   TextOverlaySegment,
+  VideoCropInsets,
   WindowFrameStyle,
 } from '../shared/types';
-import type { CameraFrameState } from './cameraCage';
+import { clampViewportCenter, type CameraFrameState } from './cameraCage';
 import { drawClickRipples, drawStudioVectorCursor } from './cursorSkins';
 import type { ClickRippleInstance, SmoothedCursorSample } from './spring';
+
+export const ZERO_VIDEO_CROP: VideoCropInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/**
+ * Clamps normalized video crop insets so at least 15% width & 15% height always remain.
+ */
+export function sanitizeVideoCrop(crop?: Partial<VideoCropInsets> | null): VideoCropInsets {
+  if (!crop) return { ...ZERO_VIDEO_CROP };
+  let left = Number.isFinite(crop.left) ? Math.min(0.85, Math.max(0, crop.left!)) : 0;
+  let right = Number.isFinite(crop.right) ? Math.min(0.85, Math.max(0, crop.right!)) : 0;
+  let top = Number.isFinite(crop.top) ? Math.min(0.85, Math.max(0, crop.top!)) : 0;
+  let bottom = Number.isFinite(crop.bottom) ? Math.min(0.85, Math.max(0, crop.bottom!)) : 0;
+
+  if (left + right > 0.85) {
+    const excess = left + right - 0.85;
+    if (right >= excess) right -= excess;
+    else {
+      left = Math.max(0, left - (excess - right));
+      right = 0;
+    }
+  }
+  if (top + bottom > 0.85) {
+    const excess = top + bottom - 0.85;
+    if (bottom >= excess) bottom -= excess;
+    else {
+      top = Math.max(0, top - (excess - bottom));
+      bottom = 0;
+    }
+  }
+
+  return {
+    top: Number(top.toFixed(4)),
+    right: Number(right.toFixed(4)),
+    bottom: Number(bottom.toFixed(4)),
+    left: Number(left.toFixed(4)),
+  };
+}
+
+export function isVideoCropped(crop?: Partial<VideoCropInsets> | null): boolean {
+  if (!crop) return false;
+  return (
+    (crop.top ?? 0) > 0.0005 ||
+    (crop.right ?? 0) > 0.0005 ||
+    (crop.bottom ?? 0) > 0.0005 ||
+    (crop.left ?? 0) > 0.0005
+  );
+}
+
+export function getCroppedSourceRect(
+  sourceWidth: number,
+  sourceHeight: number,
+  crop?: Partial<VideoCropInsets> | null
+): {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  crop: VideoCropInsets;
+  cropW: number;
+  cropH: number;
+} {
+  const safe = sanitizeVideoCrop(crop);
+  const w = Math.max(1, sourceWidth);
+  const h = Math.max(1, sourceHeight);
+  const cropW = Math.max(0.15, 1 - safe.left - safe.right);
+  const cropH = Math.max(0.15, 1 - safe.top - safe.bottom);
+  return {
+    sx: safe.left * w,
+    sy: safe.top * h,
+    sw: Math.max(1, cropW * w),
+    sh: Math.max(1, cropH * h),
+    crop: safe,
+    cropW,
+    cropH,
+  };
+}
+
+export function mapSourceNormToCroppedNorm(
+  nx: number,
+  ny: number,
+  crop?: Partial<VideoCropInsets> | null
+): { x: number; y: number } {
+  const safe = sanitizeVideoCrop(crop);
+  const cropW = Math.max(0.15, 1 - safe.left - safe.right);
+  const cropH = Math.max(0.15, 1 - safe.top - safe.bottom);
+  return {
+    x: (nx - safe.left) / cropW,
+    y: (ny - safe.top) / cropH,
+  };
+}
+
+export function mapCroppedNormToSourceNorm(
+  cx: number,
+  cy: number,
+  crop?: Partial<VideoCropInsets> | null
+): { x: number; y: number } {
+  const safe = sanitizeVideoCrop(crop);
+  const cropW = Math.max(0.15, 1 - safe.left - safe.right);
+  const cropH = Math.max(0.15, 1 - safe.top - safe.bottom);
+  return {
+    x: Math.min(1, Math.max(0, safe.left + cx * cropW)),
+    y: Math.min(1, Math.max(0, safe.top + cy * cropH)),
+  };
+}
 
 export function computeOutputDimensions(
   aspectRatio: AspectRatioPreset,
   resolution: ExportOptions['resolution'],
   sourceWidth: number,
-  sourceHeight: number
+  sourceHeight: number,
+  crop?: Partial<VideoCropInsets> | null
 ): { width: number; height: number } {
   const targetLongEdge =
     resolution === '4k'
@@ -28,7 +134,8 @@ export function computeOutputDimensions(
           ? 1920
           : 1280;
 
-  let ratio = sourceWidth / Math.max(1, sourceHeight);
+  const { sw: effSrcW, sh: effSrcH } = getCroppedSourceRect(sourceWidth, sourceHeight, crop);
+  let ratio = effSrcW / Math.max(1, effSrcH);
   switch (aspectRatio) {
     case '16:9':
       ratio = 16 / 9;
@@ -46,7 +153,7 @@ export function computeOutputDimensions(
       ratio = 16 / 10;
       break;
     case 'native':
-      ratio = sourceWidth / Math.max(1, sourceHeight);
+      ratio = effSrcW / Math.max(1, effSrcH);
       break;
   }
 
@@ -786,6 +893,8 @@ export interface RenderStudioFrameParams {
   textOverlays?: TextOverlaySegment[];
   selectedTextId?: string | null;
   showCageDebug?: boolean;
+  /** When true (during interactive Free-Crop editing), draws the full uncropped video frame at 1x */
+  ignoreCrop?: boolean;
 }
 
 /**
@@ -815,6 +924,7 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     textOverlays = [],
     selectedTextId = null,
     showCageDebug = false,
+    ignoreCrop = false,
   } = params;
 
   const uiScale = Math.min(outW, outH) / 1080;
@@ -827,7 +937,15 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     drawBackgroundStage(ctx, settings.background, outW, outH, wallpaperImage);
   }
 
-  // 2. Compute resting card + video geometry inside padded stage
+  // 2. Compute resting card + video geometry around the CROPPED video region so padding starts right from the crop
+  const cropRect = getCroppedSourceRect(
+    sourceWidth,
+    sourceHeight,
+    ignoreCrop ? ZERO_VIDEO_CROP : settings.crop
+  );
+  const activeCrop = cropRect.crop;
+  const croppedActive = isVideoCropped(activeCrop);
+
   const padPx = Math.min(outW, outH) * settings.padding;
   const availW = Math.max(64, outW - padPx * 2);
   const availH = Math.max(64, outH - padPx * 2);
@@ -838,7 +956,7 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     settings.windowFrame === 'windows-dark';
   const headerH = hasHeader ? Math.round(34 * uiScale) : 0;
 
-  const videoAspect = Math.max(0.2, sourceWidth / Math.max(1, sourceHeight));
+  const videoAspect = Math.max(0.15, cropRect.sw / Math.max(1, cropRect.sh));
   let baseVideoW = availW;
   let baseVideoH = baseVideoW / videoAspect;
   if (baseVideoH + headerH > availH) {
@@ -854,10 +972,18 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
   const baseVideoY = cardY + headerH;
   const radiusPx = settings.padding <= 0.002 ? 0 : settings.cornerRadius * uiScale;
 
-  // Focal point in base composition coordinates
-  const S = Math.max(1, camera.scale);
-  const focusX = baseVideoX + camera.centerX * baseVideoW;
-  const focusY = baseVideoY + camera.centerY * baseVideoH;
+  // Map camera focal point from uncropped source space into the cropped video frame
+  const S = ignoreCrop ? 1 : Math.max(1, camera.scale);
+  const rawCamCenterX = (camera.centerX - activeCrop.left) / cropRect.cropW;
+  const rawCamCenterY = (camera.centerY - activeCrop.top) / cropRect.cropH;
+  const effCenterX = S <= 1.0001 ? 0.5 : clampViewportCenter(rawCamCenterX, S);
+  const effCenterY = S <= 1.0001 ? 0.5 : clampViewportCenter(rawCamCenterY, S);
+  const effectiveCamera: CameraFrameState = ignoreCrop
+    ? { ...camera, scale: 1, centerX: 0.5, centerY: 0.5 }
+    : { ...camera, scale: S, centerX: effCenterX, centerY: effCenterY };
+
+  const focusX = baseVideoX + effCenterX * baseVideoW;
+  const focusY = baseVideoY + effCenterY * baseVideoH;
 
   // 3. Camera zoom & pan transform
   ctx.save();
@@ -905,24 +1031,52 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
   }
 
   if (videoSource) {
-    const camVelPxX = camera.velX * baseVideoW * 16.6;
-    const camVelPxY = camera.velY * baseVideoH * 16.6;
+    const camVelPxX = (camera.velX / cropRect.cropW) * baseVideoW * 16.6;
+    const camVelPxY = (camera.velY / cropRect.cropH) * baseVideoH * 16.6;
     const camSpeed = Math.hypot(camVelPxX, camVelPxY);
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = S > 1.25 ? 'high' : 'medium';
-    ctx.drawImage(videoSource, baseVideoX, baseVideoY, cardW, cardH - headerH);
-
-    if (settings.motionBlur > 0.05 && camSpeed > 8) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.28, settings.motionBlur * 0.35);
+    if (croppedActive) {
       ctx.drawImage(
         videoSource,
-        baseVideoX + camVelPxX * 0.35 * settings.motionBlur,
-        baseVideoY + camVelPxY * 0.35 * settings.motionBlur,
+        cropRect.sx,
+        cropRect.sy,
+        cropRect.sw,
+        cropRect.sh,
+        baseVideoX,
+        baseVideoY,
         cardW,
         cardH - headerH
       );
+    } else {
+      ctx.drawImage(videoSource, baseVideoX, baseVideoY, cardW, cardH - headerH);
+    }
+
+    if (!ignoreCrop && settings.motionBlur > 0.05 && camSpeed > 8) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.28, settings.motionBlur * 0.35);
+      if (croppedActive) {
+        ctx.drawImage(
+          videoSource,
+          cropRect.sx,
+          cropRect.sy,
+          cropRect.sw,
+          cropRect.sh,
+          baseVideoX + camVelPxX * 0.35 * settings.motionBlur,
+          baseVideoY + camVelPxY * 0.35 * settings.motionBlur,
+          cardW,
+          cardH - headerH
+        );
+      } else {
+        ctx.drawImage(
+          videoSource,
+          baseVideoX + camVelPxX * 0.35 * settings.motionBlur,
+          baseVideoY + camVelPxY * 0.35 * settings.motionBlur,
+          cardW,
+          cardH - headerH
+        );
+      }
       ctx.restore();
     }
   } else {
@@ -943,11 +1097,23 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     ctx.restore();
   }
 
-  // 4. Click ripples
+  // 4 & 5. Click ripples & Studio vector cursor mapped into cropped video space
   const mapNormToStage = (nx: number, ny: number) => ({
-    x: baseVideoX + nx * cardW,
-    y: baseVideoY + ny * (cardH - headerH),
+    x: baseVideoX + ((nx - activeCrop.left) / cropRect.cropW) * cardW,
+    y: baseVideoY + ((ny - activeCrop.top) / cropRect.cropH) * (cardH - headerH),
   });
+
+  // When cropped, clip ripples & cursor cleanly to the visible video card so cursor over cropped-out taskbar never floats over background padding
+  if (croppedActive) {
+    ctx.save();
+    ctx.beginPath();
+    if (radiusPx > 0.5) {
+      ctx.roundRect(cardX, cardY, cardW, cardH, radiusPx);
+    } else {
+      ctx.rect(baseVideoX, baseVideoY, cardW, cardH - headerH);
+    }
+    ctx.clip();
+  }
 
   if (settings.clickRipple) {
     const rippleBasePx = (34 * uiScale * settings.clickRingSize) / Math.pow(S, 0.25);
@@ -961,7 +1127,6 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     );
   }
 
-  // 5. Studio high-DPI vector cursor overlay
   if (settings.showCustomCursor && !settings.osCursorBakedInVideo) {
     const cursorPos = mapNormToStage(cursor.x, cursor.y);
     const cursorScalePx = (1.15 * uiScale * settings.cursorSize) / Math.pow(S, 0.28);
@@ -978,6 +1143,10 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
       stageWidth: cardW,
       stageHeight: cardH - headerH,
     });
+  }
+
+  if (croppedActive) {
+    ctx.restore();
   }
 
   if (showCageDebug && S > 1.05) {
@@ -1053,7 +1222,7 @@ export function renderStudioFrame(params: RenderStudioFrameParams): StudioFrameL
     baseVideoY,
     baseVideoW: cardW,
     baseVideoH: cardH - headerH,
-    camera,
+    camera: effectiveCamera,
     renderedTextBoxes,
   };
 }

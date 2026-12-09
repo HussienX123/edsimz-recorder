@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowCounterClockwise,
   BoundingBox,
   Camera,
+  Check,
+  Crop,
   Crosshair,
   Pause,
   Play,
@@ -13,7 +16,11 @@ import {
 import { buildCameraViewTrack } from '../engine/cameraCage';
 import {
   computeOutputDimensions,
+  getCroppedSourceRect,
+  isVideoCropped,
+  mapCroppedNormToSourceNorm,
   renderStudioFrame,
+  sanitizeVideoCrop,
   type StudioFrameLayoutInfo,
 } from '../engine/compositor';
 import { buildSmoothedCursorTrack } from '../engine/spring';
@@ -40,9 +47,11 @@ export const StudioCanvas: React.FC = () => {
   const selectedZoomId = useStudioStore((s) => s.selectedZoomId);
   const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const pickingManualZoomTarget = useStudioStore((s) => s.pickingManualZoomTarget);
+  const cropMode = useStudioStore((s) => s.cropMode);
   const showCageDebug = useStudioStore((s) => s.showCageDebug);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cropVideoLayerRef = useRef<HTMLDivElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const audioElRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
@@ -52,6 +61,18 @@ export const StudioCanvas: React.FC = () => {
   const [previewMuted, setPreviewMuted] = useState(false);
   const [hoveringTextOverlay, setHoveringTextOverlay] = useState(false);
   const [inlineEditingTextId, setInlineEditingTextId] = useState<string | null>(null);
+  const [cropVideoBoxPct, setCropVideoBoxPct] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    srcW: number;
+    srcH: number;
+  } | null>(null);
+  const [draggingCrop, setDraggingCrop] = useState(false);
+
+  const activeCrop = useMemo(() => sanitizeVideoCrop(settings.crop), [settings.crop]);
+  const hasCrop = isVideoCropped(activeCrop);
 
   const totalOutputMs = useMemo(() => getTotalOutputDurationMs(trimClips), [trimClips]);
 
@@ -93,9 +114,23 @@ export const StudioCanvas: React.FC = () => {
       settings.aspectRatio,
       '1080p',
       telemetry.sourceWidth,
-      telemetry.sourceHeight
+      telemetry.sourceHeight,
+      cropMode ? undefined : settings.crop
     );
-  }, [settings.aspectRatio, telemetry]);
+  }, [settings.aspectRatio, settings.crop, cropMode, telemetry]);
+
+  // Press Enter or Escape while in Free-Crop mode to apply & finish immediately
+  useEffect(() => {
+    if (!cropMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault();
+        studioActions.setCropMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cropMode]);
 
   useEffect(() => {
     const vid = screenVideoRef.current;
@@ -260,13 +295,15 @@ export const StudioCanvas: React.FC = () => {
       const cur = cursorTrack.sampleAt(mapped.sourceTimeMs);
       const camVid = webcamVideoRef.current;
 
-      lastLayoutRef.current = renderStudioFrame({
+      const srcW = vid?.videoWidth || telemetry.sourceWidth;
+      const srcH = vid?.videoHeight || telemetry.sourceHeight;
+      const layout = renderStudioFrame({
         ctx,
         outW: canvas.width,
         outH: canvas.height,
         videoSource: vid && vid.readyState >= 2 ? vid : null,
-        sourceWidth: vid?.videoWidth || telemetry.sourceWidth,
-        sourceHeight: vid?.videoHeight || telemetry.sourceHeight,
+        sourceWidth: srcW,
+        sourceHeight: srcH,
         webcamSource: camVid && camVid.readyState >= 2 ? camVid : null,
         webcamWidth: camVid?.videoWidth || 0,
         webcamHeight: camVid?.videoHeight || 0,
@@ -281,7 +318,31 @@ export const StudioCanvas: React.FC = () => {
         textOverlays,
         selectedTextId,
         showCageDebug,
+        ignoreCrop: cropMode,
       });
+      lastLayoutRef.current = layout;
+
+      if (cropMode && layout.outW > 0 && layout.outH > 0) {
+        const nextBox = {
+          left: (layout.baseVideoX / layout.outW) * 100,
+          top: (layout.baseVideoY / layout.outH) * 100,
+          width: (layout.baseVideoW / layout.outW) * 100,
+          height: (layout.baseVideoH / layout.outH) * 100,
+          srcW,
+          srcH,
+        };
+        setCropVideoBoxPct((prev) =>
+          prev &&
+          Math.abs(prev.left - nextBox.left) < 0.05 &&
+          Math.abs(prev.top - nextBox.top) < 0.05 &&
+          Math.abs(prev.width - nextBox.width) < 0.05 &&
+          Math.abs(prev.height - nextBox.height) < 0.05 &&
+          prev.srcW === nextBox.srcW &&
+          prev.srcH === nextBox.srcH
+            ? prev
+            : nextBox
+        );
+      }
     };
 
     drawCurrent();
@@ -303,6 +364,7 @@ export const StudioCanvas: React.FC = () => {
     settings,
     wallpaperImg,
     showCageDebug,
+    cropMode,
     previewDims,
   ]);
 
@@ -412,15 +474,77 @@ export const StudioCanvas: React.FC = () => {
 
     const stageX = (canvasX - layout.outW / 2) / S + focusX;
     const stageY = (canvasY - layout.outH / 2) / S + focusY;
-    const normX = Math.min(1, Math.max(0, (stageX - layout.baseVideoX) / layout.baseVideoW));
-    const normY = Math.min(1, Math.max(0, (stageY - layout.baseVideoY) / layout.baseVideoH));
+    const croppedNormX = Math.min(1, Math.max(0, (stageX - layout.baseVideoX) / layout.baseVideoW));
+    const croppedNormY = Math.min(1, Math.max(0, (stageY - layout.baseVideoY) / layout.baseVideoH));
+    const sourceNorm = mapCroppedNormToSourceNorm(croppedNormX, croppedNormY, settings.crop);
 
     studioActions.updateZoomSegment(selectedZoomId, {
       mode: 'manual',
-      targetX: Number(normX.toFixed(4)),
-      targetY: Number(normY.toFixed(4)),
+      targetX: Number(sourceNorm.x.toFixed(4)),
+      targetY: Number(sourceNorm.y.toFixed(4)),
     });
     studioActions.setPickingManualZoomTarget(false);
+  };
+
+  type CropDragHandle = 'move' | 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+
+  const startCropDrag = (e: React.PointerEvent, handle: CropDragHandle) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const layer = cropVideoLayerRef.current;
+    if (!layer) return;
+
+    const rect = layer.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const init = sanitizeVideoCrop(studioActions.getState().settings.crop);
+    const minSpan = 0.15;
+    let firstMove = true;
+    setDraggingCrop(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startClientX) / Math.max(1, rect.width);
+      const dy = (ev.clientY - startClientY) / Math.max(1, rect.height);
+
+      let { top, right, bottom, left } = init;
+
+      if (handle === 'move') {
+        const spanX = 1 - init.left - init.right;
+        const spanY = 1 - init.top - init.bottom;
+        const nextLeft = Math.min(1 - spanX, Math.max(0, init.left + dx));
+        const nextTop = Math.min(1 - spanY, Math.max(0, init.top + dy));
+        left = nextLeft;
+        right = 1 - spanX - nextLeft;
+        top = nextTop;
+        bottom = 1 - spanY - nextTop;
+      } else {
+        if (handle.includes('w')) {
+          left = Math.min(1 - init.right - minSpan, Math.max(0, init.left + dx));
+        }
+        if (handle.includes('e')) {
+          right = Math.min(1 - init.left - minSpan, Math.max(0, init.right - dx));
+        }
+        if (handle.includes('n')) {
+          top = Math.min(1 - init.bottom - minSpan, Math.max(0, init.top + dy));
+        }
+        if (handle.includes('s')) {
+          bottom = Math.min(1 - init.top - minSpan, Math.max(0, init.bottom - dy));
+        }
+      }
+
+      studioActions.updateVideoCrop({ top, right, bottom, left }, firstMove);
+      firstMove = false;
+    };
+
+    const onUp = () => {
+      setDraggingCrop(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const handleSendFrameToSnapshotStudio = () => {
@@ -429,16 +553,19 @@ export const StudioCanvas: React.FC = () => {
     studioActions.setIsPlaying(false);
     const w = vid.videoWidth || telemetry?.sourceWidth || 1600;
     const h = vid.videoHeight || telemetry?.sourceHeight || 900;
+    const cropRect = getCroppedSourceRect(w, h, settings.crop);
+    const outW = Math.max(16, Math.round(cropRect.sw));
+    const outH = Math.max(16, Math.round(cropRect.sh));
     const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
+    c.width = outW;
+    c.height = outH;
     const g = c.getContext('2d');
     if (!g) return;
-    g.drawImage(vid, 0, 0, w, h);
+    g.drawImage(vid, cropRect.sx, cropRect.sy, cropRect.sw, cropRect.sh, 0, 0, outW, outH);
     studioActions.openSnapshotStudioWithImage(
       c.toDataURL('image/png'),
-      w,
-      h,
+      outW,
+      outH,
       settings.windowTitle || projectName
     );
   };
@@ -537,28 +664,214 @@ export const StudioCanvas: React.FC = () => {
           );
         })()}
 
+      {/* Floating Interactive Free-Crop Action Bar */}
+      {cropMode && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-2.5 py-1.5 rounded-xl bg-[#18181B]/95 border border-[#0A84FF] shadow-2xl flex items-center gap-1.5 text-xs">
+          <div className="flex items-center gap-1.5 px-1.5 text-[#F5F5F7] font-semibold">
+            <Crop weight="bold" size={14} className="text-[#0A84FF]" />
+            <span>Free Crop</span>
+          </div>
+
+          {cropVideoBoxPct && (
+            <span className="px-2 py-0.5 rounded bg-[#222226] border border-[#32323A] font-mono-code text-[11px] text-[#D4D4D8]">
+              {Math.round((1 - activeCrop.left - activeCrop.right) * cropVideoBoxPct.srcW)}×
+              {Math.round((1 - activeCrop.top - activeCrop.bottom) * cropVideoBoxPct.srcH)} px
+            </span>
+          )}
+
+          <div className="h-4 w-px bg-[#2E2E34] mx-0.5" />
+
+          <button
+            type="button"
+            title="Crop off Windows taskbar (bottom 4.5%)"
+            onClick={() => studioActions.updateVideoCrop({ bottom: 0.045 })}
+            className="h-6 px-2 rounded-md bg-[#26262B] hover:bg-[#32323A] text-[11px] text-[#E4E4E7] cursor-pointer whitespace-nowrap"
+          >
+            No Taskbar
+          </button>
+
+          <button
+            type="button"
+            title="Crop off top window/browser toolbar (top 6.5%)"
+            onClick={() => studioActions.updateVideoCrop({ top: 0.065 })}
+            className="h-6 px-2 rounded-md bg-[#26262B] hover:bg-[#32323A] text-[11px] text-[#E4E4E7] cursor-pointer whitespace-nowrap"
+          >
+            No Top Bar
+          </button>
+
+          <button
+            type="button"
+            title="Crop both top toolbar & bottom taskbar"
+            onClick={() => studioActions.updateVideoCrop({ top: 0.065, bottom: 0.045 })}
+            className="h-6 px-2 rounded-md bg-[#26262B] hover:bg-[#32323A] text-[11px] text-[#E4E4E7] cursor-pointer whitespace-nowrap"
+          >
+            Clean Window
+          </button>
+
+          {hasCrop && (
+            <button
+              type="button"
+              title="Reset crop to full frame"
+              onClick={() => studioActions.resetVideoCrop()}
+              className="h-6 px-2 rounded-md bg-[#26262B] hover:bg-[#32323A] text-[11px] text-[#A1A1AA] hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowCounterClockwise size={11} />
+              <span>Reset</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            title="Apply crop & wrap padding around selection (Enter)"
+            onClick={() => studioActions.setCropMode(false)}
+            className="h-6 px-2.5 rounded-md bg-[#0A84FF] hover:bg-[#1E90FF] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ml-0.5"
+          >
+            <Check weight="bold" size={12} />
+            <span>Done</span>
+          </button>
+        </div>
+      )}
+
       {/* Center Stage */}
       <div className="flex-1 min-h-0 p-4 flex items-center justify-center overflow-hidden">
-        <div className="w-full h-full flex items-center justify-center">
+        <div
+          style={{
+            aspectRatio: `${previewDims.width} / ${previewDims.height}`,
+          }}
+          className="relative max-w-full max-h-full flex items-center justify-center"
+        >
           <canvas
             ref={canvasRef}
             width={previewDims.width}
             height={previewDims.height}
-            onPointerMove={handleCanvasPointerMove}
-            onPointerDown={handleCanvasPointerDown}
-            onDoubleClick={handleCanvasDoubleClick}
-            onClick={handleCanvasClick}
-            style={{
-              aspectRatio: `${previewDims.width} / ${previewDims.height}`,
-            }}
-            className={`max-w-full max-h-full rounded-xl border border-[#2E2E34] ${
-              pickingManualZoomTarget
-                ? 'cursor-crosshair ring-2 ring-[#0A84FF]'
-                : hoveringTextOverlay
-                  ? 'cursor-move'
-                  : 'cursor-pointer'
+            onPointerMove={cropMode ? undefined : handleCanvasPointerMove}
+            onPointerDown={cropMode ? undefined : handleCanvasPointerDown}
+            onDoubleClick={cropMode ? undefined : handleCanvasDoubleClick}
+            onClick={cropMode ? undefined : handleCanvasClick}
+            className={`w-full h-full block rounded-xl border border-[#2E2E34] ${
+              cropMode
+                ? 'cursor-default'
+                : pickingManualZoomTarget
+                  ? 'cursor-crosshair ring-2 ring-[#0A84FF]'
+                  : hoveringTextOverlay
+                    ? 'cursor-move'
+                    : 'cursor-pointer'
             }`}
           />
+
+          {/* Interactive 8-Handle Free-Crop Overlay Mapped 1:1 to Video Frame */}
+          {cropMode && cropVideoBoxPct && (
+            <div
+              ref={cropVideoLayerRef}
+              style={{
+                left: `${cropVideoBoxPct.left}%`,
+                top: `${cropVideoBoxPct.top}%`,
+                width: `${cropVideoBoxPct.width}%`,
+                height: `${cropVideoBoxPct.height}%`,
+              }}
+              className="absolute z-20 overflow-hidden"
+            >
+              {/* Darkened Scrim Over Cropped-Out Margins */}
+              <div
+                style={{ top: 0, left: 0, right: 0, height: `${activeCrop.top * 100}%` }}
+                className="absolute bg-black/62 pointer-events-none"
+              />
+              <div
+                style={{ bottom: 0, left: 0, right: 0, height: `${activeCrop.bottom * 100}%` }}
+                className="absolute bg-black/62 pointer-events-none"
+              />
+              <div
+                style={{
+                  top: `${activeCrop.top * 100}%`,
+                  bottom: `${activeCrop.bottom * 100}%`,
+                  left: 0,
+                  width: `${activeCrop.left * 100}%`,
+                }}
+                className="absolute bg-black/62 pointer-events-none"
+              />
+              <div
+                style={{
+                  top: `${activeCrop.top * 100}%`,
+                  bottom: `${activeCrop.bottom * 100}%`,
+                  right: 0,
+                  width: `${activeCrop.right * 100}%`,
+                }}
+                className="absolute bg-black/62 pointer-events-none"
+              />
+
+              {/* Active Crop Rectangle with Drag-to-Move + 8 Resize Handles */}
+              <div
+                onPointerDown={(e) => startCropDrag(e, 'move')}
+                style={{
+                  left: `${activeCrop.left * 100}%`,
+                  right: `${activeCrop.right * 100}%`,
+                  top: `${activeCrop.top * 100}%`,
+                  bottom: `${activeCrop.bottom * 100}%`,
+                }}
+                className="absolute border-2 border-[#0A84FF] shadow-[0_0_0_1px_rgba(255,255,255,0.45)_inset] cursor-move"
+              >
+                {/* Rule-of-thirds composition guides */}
+                <div
+                  className={`absolute inset-0 pointer-events-none transition-opacity ${
+                    draggingCrop ? 'opacity-70' : 'opacity-25'
+                  }`}
+                >
+                  <div className="absolute left-1/3 top-0 bottom-0 w-px bg-white/60" />
+                  <div className="absolute left-2/3 top-0 bottom-0 w-px bg-white/60" />
+                  <div className="absolute top-1/3 left-0 right-0 h-px bg-white/60" />
+                  <div className="absolute top-2/3 left-0 right-0 h-px bg-white/60" />
+                </div>
+
+                {/* Edge Handles (N, S, W, E) */}
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'n')}
+                  title="Drag to crop top edge"
+                  className="absolute -top-1.5 left-4 right-4 h-3 cursor-ns-resize flex items-center justify-center"
+                >
+                  <div className="w-10 h-1.5 rounded-full bg-white border border-[#0A84FF] shadow" />
+                </div>
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 's')}
+                  title="Drag to crop bottom edge"
+                  className="absolute -bottom-1.5 left-4 right-4 h-3 cursor-ns-resize flex items-center justify-center"
+                >
+                  <div className="w-10 h-1.5 rounded-full bg-white border border-[#0A84FF] shadow" />
+                </div>
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'w')}
+                  title="Drag to crop left edge"
+                  className="absolute top-4 bottom-4 -left-1.5 w-3 cursor-ew-resize flex items-center justify-center"
+                >
+                  <div className="h-10 w-1.5 rounded-full bg-white border border-[#0A84FF] shadow" />
+                </div>
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'e')}
+                  title="Drag to crop right edge"
+                  className="absolute top-4 bottom-4 -right-1.5 w-3 cursor-ew-resize flex items-center justify-center"
+                >
+                  <div className="h-10 w-1.5 rounded-full bg-white border border-[#0A84FF] shadow" />
+                </div>
+
+                {/* 4 Corner Handles (NW, NE, SW, SE) */}
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'nw')}
+                  className="absolute -top-2 -left-2 w-4 h-4 rounded-sm bg-white border-2 border-[#0A84FF] shadow cursor-nwse-resize"
+                />
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'ne')}
+                  className="absolute -top-2 -right-2 w-4 h-4 rounded-sm bg-white border-2 border-[#0A84FF] shadow cursor-nesw-resize"
+                />
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'sw')}
+                  className="absolute -bottom-2 -left-2 w-4 h-4 rounded-sm bg-white border-2 border-[#0A84FF] shadow cursor-nesw-resize"
+                />
+                <div
+                  onPointerDown={(e) => startCropDrag(e, 'se')}
+                  className="absolute -bottom-2 -right-2 w-4 h-4 rounded-sm bg-white border-2 border-[#0A84FF] shadow cursor-nwse-resize"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -606,6 +919,26 @@ export const StudioCanvas: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            title={
+              cropMode
+                ? 'Finish cropping & apply studio padding'
+                : 'Free-crop video edges (hide taskbar, browser toolbar, or window chrome)'
+            }
+            onClick={() => studioActions.setCropMode(!cropMode)}
+            className={`h-7 px-2.5 rounded-md border text-[11px] font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              cropMode
+                ? 'bg-[#0A84FF] border-[#0A84FF] text-white font-semibold'
+                : hasCrop
+                  ? 'bg-[#1D2A3A] border-[#0A84FF] text-[#8EC5FF]'
+                  : 'bg-[#26262B] hover:bg-[#303036] border-[#34343B] text-[#F5F5F7]'
+            }`}
+          >
+            <Crop weight={cropMode || hasCrop ? 'bold' : 'regular'} size={13} />
+            <span>{cropMode ? 'Done Crop' : hasCrop ? 'Cropped' : 'Crop'}</span>
+          </button>
+
           <button
             type="button"
             title="Add On-Screen Text at Playhead (T)"

@@ -212,9 +212,22 @@ export interface WebcamStyleConfig {
   duckOnZoom: boolean;
 }
 
+export interface VideoCropInsets {
+  /** Normalized [0..0.85] fraction cropped from top edge */
+  top: number;
+  /** Normalized [0..0.85] fraction cropped from right edge */
+  right: number;
+  /** Normalized [0..0.85] fraction cropped from bottom edge */
+  bottom: number;
+  /** Normalized [0..0.85] fraction cropped from left edge */
+  left: number;
+}
+
 export interface StudioStyleSettings {
   aspectRatio: AspectRatioPreset;
   background: BackgroundConfig;
+  /** Non-destructive free video crop insets; studio padding & rounded frame wrap tightly around the cropped region */
+  crop: VideoCropInsets;
   /** Normalized padding [0 .. 0.22] */
   padding: number;
   /** Corner radius in reference 1080p pixels [0 .. 48] */

@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowCounterClockwise,
   CheckCircle,
   Copy,
+  Crop,
   Crosshair,
   Export,
   FolderOpen,
@@ -11,6 +13,7 @@ import {
   UploadSimple,
 } from '@phosphor-icons/react';
 import { scaleForZoomDepth } from '../engine/autoZoom';
+import { isVideoCropped, sanitizeVideoCrop } from '../engine/compositor';
 import { runDeterministicStudioExport } from '../engine/exporter';
 import { backgroundConfigToCss, CURATED_BACKGROUNDS } from '../engine/presets';
 import { formatTimecode } from '../engine/timelineMath';
@@ -52,7 +55,11 @@ export const InspectorPanel: React.FC = () => {
   const selectedZoomId = useStudioStore((s) => s.selectedZoomId);
   const selectedTextId = useStudioStore((s) => s.selectedTextId);
   const pickingManualZoomTarget = useStudioStore((s) => s.pickingManualZoomTarget);
+  const cropMode = useStudioStore((s) => s.cropMode);
   const saveOrExportSignal = useStudioStore((s) => s.saveOrExportSignal);
+
+  const activeCrop = sanitizeVideoCrop(settings.crop);
+  const hasCrop = isVideoCropped(activeCrop);
 
   const selectedZoom = zoomSegments.find((z) => z.id === selectedZoomId) || null;
   const selectedText = textOverlays.find((t) => t.id === selectedTextId) || null;
@@ -397,6 +404,103 @@ export const InspectorPanel: React.FC = () => {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Free Video Crop (Padding & Frame Wrap Tightly Around Cropped Video) */}
+            <div className="p-3.5 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Crop size={14} className="text-[#0A84FF]" />
+                  <span className="text-xs font-semibold text-[#F5F5F7]">Video Crop</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {hasCrop && (
+                    <button
+                      type="button"
+                      onClick={() => studioActions.resetVideoCrop()}
+                      className="h-6 px-2 rounded-md bg-[#2A2A30] hover:bg-[#34343C] text-[11px] text-[#A1A1AA] hover:text-white flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowCounterClockwise size={11} />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => studioActions.setCropMode(!cropMode)}
+                    className={`h-6 px-2.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      cropMode
+                        ? 'bg-[#0A84FF] text-white'
+                        : 'bg-[#2C2C34] hover:bg-[#383842] text-[#F5F5F7]'
+                    }`}
+                  >
+                    {cropMode ? 'Done Cropping' : 'Free Crop'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() => studioActions.updateVideoCrop({ bottom: 0.045 })}
+                  className="py-1 px-1.5 rounded-md bg-[#1B1B1F] hover:bg-[#2A2A32] border border-[#2E2E34] text-[10px] font-medium text-[#D4D4D8] cursor-pointer"
+                >
+                  No Taskbar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => studioActions.updateVideoCrop({ top: 0.065 })}
+                  className="py-1 px-1.5 rounded-md bg-[#1B1B1F] hover:bg-[#2A2A32] border border-[#2E2E34] text-[10px] font-medium text-[#D4D4D8] cursor-pointer"
+                >
+                  No Top Bar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => studioActions.updateVideoCrop({ top: 0.065, bottom: 0.045 })}
+                  className="py-1 px-1.5 rounded-md bg-[#1B1B1F] hover:bg-[#2A2A32] border border-[#2E2E34] text-[10px] font-medium text-[#D4D4D8] cursor-pointer"
+                >
+                  Clean Window
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-0.5">
+                {(
+                  [
+                    ['top', 'Top'],
+                    ['bottom', 'Bottom'],
+                    ['left', 'Left'],
+                    ['right', 'Right'],
+                  ] as const
+                ).map(([edge, label]) => (
+                  <div key={edge} className="flex flex-col gap-0.5">
+                    <div className="flex justify-between text-[11px] text-[#D4D4D8]">
+                      <span>{label}</span>
+                      <span className="font-mono-code text-[#A1A1AA]">
+                        {Math.round(activeCrop[edge] * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={0.45}
+                      step={0.005}
+                      value={activeCrop[edge]}
+                      onChange={(e) =>
+                        studioActions.updateVideoCrop({ [edge]: Number(e.target.value) }, false)
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {telemetry && (
+                <div className="flex items-center justify-between text-[10px] text-[#A1A1AA] font-mono-code pt-1 border-t border-[#2E2E34]">
+                  <span>Cropped Area</span>
+                  <span>
+                    {Math.round((1 - activeCrop.left - activeCrop.right) * telemetry.sourceWidth)}×
+                    {Math.round((1 - activeCrop.top - activeCrop.bottom) * telemetry.sourceHeight)} px
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="p-3.5 rounded-xl bg-[#222226] border border-[#2E2E34] flex flex-col gap-3">

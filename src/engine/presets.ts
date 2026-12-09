@@ -244,6 +244,7 @@ export const CURATED_BACKGROUNDS: CuratedBackgroundPreset[] = [
 export const DEFAULT_STUDIO_SETTINGS: StudioStyleSettings = {
   aspectRatio: '16:9',
   background: structuredClone(CURATED_BACKGROUNDS[0].config),
+  crop: { top: 0, right: 0, bottom: 0, left: 0 },
   padding: 0.075,
   cornerRadius: 16,
   shadowIntensity: 0.68,

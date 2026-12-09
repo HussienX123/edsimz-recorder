@@ -356,7 +356,8 @@ export async function runDeterministicStudioExport(
     settings.aspectRatio,
     options.resolution,
     telemetry.sourceWidth,
-    telemetry.sourceHeight
+    telemetry.sourceHeight,
+    settings.crop
   );
 
   const outputDurationMs = Math.max(200, getTotalOutputDurationMs(trimClips));

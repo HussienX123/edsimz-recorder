@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { extractAudioPeaksFromBlob } from '../engine/audioUtils';
 import { generateAutoZoomSegments, scaleForZoomDepth } from '../engine/autoZoom';
+import { sanitizeVideoCrop, ZERO_VIDEO_CROP } from '../engine/compositor';
 import { CURATED_BACKGROUNDS, DEFAULT_STUDIO_SETTINGS } from '../engine/presets';
 import {
   startStudioRecordingSession,
@@ -29,6 +30,7 @@ import type {
   StudioStyleSettings,
   TextOverlaySegment,
   TrimClipSegment,
+  VideoCropInsets,
   ZoomDepthPreset,
   ZoomSegment,
 } from '../shared/types';
@@ -124,6 +126,7 @@ export interface StudioState {
   selectedAudioTrackId: string | null;
   selectedTextId: string | null;
   pickingManualZoomTarget: boolean;
+  cropMode: boolean;
   showCageDebug: boolean;
 
   /* ---- Screenshot & Code Snapshot Studio State ---- */
@@ -187,6 +190,7 @@ const initialState: StudioState = {
   selectedAudioTrackId: null,
   selectedTextId: null,
   pickingManualZoomTarget: false,
+  cropMode: false,
   showCageDebug: false,
 
   snapshotImageDataUrl: null,
@@ -708,6 +712,7 @@ export const studioActions = {
       selectedAudioTrackId: initialAudioTracks[0]?.id ?? null,
       selectedTextId: null,
       pickingManualZoomTarget: false,
+      cropMode: false,
       undoStack: [],
       redoStack: [],
     };
@@ -821,7 +826,7 @@ export const studioActions = {
     emit();
   },
 
-  splitAudioTrackAtPlayhead: (audioId?: string): void => {
+  splitAudioTrackAtOutputMs: (audioId?: string, outputMs?: number): void => {
     const id = audioId ?? state.selectedAudioTrackId;
     if (!id) return;
     const target = state.audioTracks.find((t) => t.id === id);
@@ -840,7 +845,8 @@ export const studioActions = {
       : target;
 
     const clipDurMs = working.sourceEndMs - working.sourceStartMs;
-    const localCutMs = Math.round(state.playheadOutputMs - working.timelineStartMs);
+    const cutTimeMs = outputMs ?? state.playheadOutputMs;
+    const localCutMs = Math.round(cutTimeMs - working.timelineStartMs);
     if (localCutMs < 200 || localCutMs > clipDurMs - 200) return;
 
     const splitSrcMs = working.sourceStartMs + localCutMs;
@@ -870,6 +876,38 @@ export const studioActions = {
       ...history,
       audioTracks: next,
       selectedAudioTrackId: rightClip.id,
+    };
+    emit();
+  },
+
+  splitAudioTrackAtPlayhead: (audioId?: string): void => {
+    studioActions.splitAudioTrackAtOutputMs(audioId, state.playheadOutputMs);
+  },
+
+  duplicateAudioTrack: (audioId: string): void => {
+    const orig = state.audioTracks.find((t) => t.id === audioId);
+    if (!orig) return;
+    const totalOut = Math.max(1000, getTotalOutputDurationMs(state.trimClips));
+    const id = `audio-copy-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const clipDur = Math.max(250, orig.sourceEndMs - orig.sourceStartMs);
+    const copy: AudioTrackClip = {
+      ...orig,
+      id,
+      trackId: id,
+      name: `${orig.name} Copy`,
+      linkedToVideoClips: false,
+      timelineStartMs: orig.linkedToVideoClips
+        ? 0
+        : Math.min(Math.max(0, totalOut - 250), orig.timelineStartMs + Math.min(clipDur, 500)),
+      waveformPeaks: [...orig.waveformPeaks],
+      audioUrl: orig.audioBlob ? URL.createObjectURL(orig.audioBlob) : orig.audioUrl,
+    };
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      audioTracks: [...state.audioTracks, copy],
+      selectedAudioTrackId: copy.id,
     };
     emit();
   },
@@ -1115,15 +1153,19 @@ export const studioActions = {
     emit();
   },
 
-  addTextOverlayAtPlayhead: (preset?: Partial<TextOverlaySegment>): string => {
+  addTextOverlayAtOutputTime: (
+    outputMs?: number,
+    preset?: Partial<TextOverlaySegment>
+  ): string => {
     const totalOut = Math.max(1000, getTotalOutputDurationMs(state.trimClips));
-    const startMs = Math.max(0, Math.min(totalOut - 500, Math.round(state.playheadOutputMs)));
+    const anchorMs = outputMs ?? state.playheadOutputMs;
+    const startMs = Math.max(0, Math.min(totalOut - 500, Math.round(anchorMs)));
     const endMs = Math.min(totalOut, Math.max(startMs + 500, startMs + 3000));
     const id = `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
 
     // Slightly offset stacked text overlays created at the same timestamp so they don't hide each other
     const activeCount = state.textOverlays.filter(
-      (t) => state.playheadOutputMs >= t.startMs && state.playheadOutputMs <= t.endMs
+      (t) => startMs >= t.startMs && startMs <= t.endMs
     ).length;
     const defaultY = Math.min(0.86, 0.16 + activeCount * 0.1);
 
@@ -1156,6 +1198,10 @@ export const studioActions = {
     };
     emit();
     return id;
+  },
+
+  addTextOverlayAtPlayhead: (preset?: Partial<TextOverlaySegment>): string => {
+    return studioActions.addTextOverlayAtOutputTime(state.playheadOutputMs, preset);
   },
 
   updateTextOverlay: (
@@ -1226,8 +1272,31 @@ export const studioActions = {
   },
 
   setPickingManualZoomTarget: (picking: boolean): void => {
-    state = { ...state, pickingManualZoomTarget: picking };
+    state = {
+      ...state,
+      pickingManualZoomTarget: picking,
+      cropMode: picking ? false : state.cropMode,
+    };
     emit();
+  },
+
+  setCropMode: (enabled: boolean): void => {
+    state = {
+      ...state,
+      cropMode: enabled,
+      isPlaying: enabled ? false : state.isPlaying,
+      pickingManualZoomTarget: enabled ? false : state.pickingManualZoomTarget,
+    };
+    emit();
+  },
+
+  updateVideoCrop: (patch: Partial<VideoCropInsets>, recordUndo = true): void => {
+    const nextCrop = sanitizeVideoCrop({ ...state.settings.crop, ...patch });
+    studioActions.updateSettings({ crop: nextCrop }, recordUndo);
+  },
+
+  resetVideoCrop: (): void => {
+    studioActions.updateSettings({ crop: { ...ZERO_VIDEO_CROP } }, true);
   },
 
   setShowCageDebug: (show: boolean): void => {
@@ -1235,20 +1304,22 @@ export const studioActions = {
     emit();
   },
 
-  addZoomAtPlayhead: (): void => {
+  addZoomAtOutputTime: (outputMs?: number, scaleOverride?: number): void => {
     if (!state.telemetry) return;
-    const { sourceTimeMs } = mapOutputTimeToSource(state.playheadOutputMs, state.trimClips);
+    const anchorOut = outputMs ?? state.playheadOutputMs;
+    const { sourceTimeMs } = mapOutputTimeToSource(anchorOut, state.trimClips);
     const dur = state.telemetry.durationMs;
     const startMs = Math.max(0, Math.min(dur - 800, Math.round(sourceTimeMs)));
     const endMs = Math.min(dur, startMs + 1800);
-    const depth = state.settings.defaultZoomDepth;
+    const depth: ZoomDepthPreset = scaleOverride !== undefined ? 'custom' : state.settings.defaultZoomDepth;
+    const scale = scaleOverride !== undefined ? Math.min(4.0, Math.max(1.2, scaleOverride)) : scaleForZoomDepth(depth);
 
     const newSeg: ZoomSegment = {
-      id: `zoom-${Date.now().toString(36)}`,
+      id: `zoom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 4)}`,
       startMs,
       endMs,
       depth,
-      scale: scaleForZoomDepth(depth),
+      scale,
       mode: 'follow-cursor',
       targetX: 0.5,
       targetY: 0.5,
@@ -1261,6 +1332,34 @@ export const studioActions = {
       ...history,
       zoomSegments: [...state.zoomSegments, newSeg].sort((a, b) => a.startMs - b.startMs),
       selectedZoomId: newSeg.id,
+    };
+    emit();
+  },
+
+  addZoomAtPlayhead: (): void => {
+    studioActions.addZoomAtOutputTime(state.playheadOutputMs);
+  },
+
+  duplicateZoomSegment: (zoomId: string): void => {
+    if (!state.telemetry) return;
+    const orig = state.zoomSegments.find((z) => z.id === zoomId);
+    if (!orig) return;
+    const dur = state.telemetry.durationMs;
+    const span = Math.max(400, orig.endMs - orig.startMs);
+    const nextStart = Math.min(Math.max(0, dur - span), orig.endMs + 200);
+    const copy: ZoomSegment = {
+      ...orig,
+      id: `zoom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 4)}`,
+      startMs: nextStart,
+      endMs: Math.min(dur, nextStart + span),
+      autoGenerated: false,
+    };
+    const history = pushUndoHistory(state);
+    state = {
+      ...state,
+      ...history,
+      zoomSegments: [...state.zoomSegments, copy].sort((a, b) => a.startMs - b.startMs),
+      selectedZoomId: copy.id,
     };
     emit();
   },
@@ -1338,8 +1437,8 @@ export const studioActions = {
     emit();
   },
 
-  splitClipAtPlayhead: (): void => {
-    const nextClips = splitClipAtOutputTime(state.trimClips, state.playheadOutputMs);
+  splitClipAtOutputMs: (outputMs: number): void => {
+    const nextClips = splitClipAtOutputTime(state.trimClips, outputMs);
     if (nextClips.length === state.trimClips.length) return;
     const history = pushUndoHistory(state);
     state = {
@@ -1348,6 +1447,10 @@ export const studioActions = {
       trimClips: nextClips,
     };
     emit();
+  },
+
+  splitClipAtPlayhead: (): void => {
+    studioActions.splitClipAtOutputMs(state.playheadOutputMs);
   },
 
   updateTrimClip: (

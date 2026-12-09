@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
   FilmStrip,
@@ -23,6 +23,11 @@ import {
 } from '../engine/timelineMath';
 import type { AudioTrackClip, TextOverlaySegment } from '../shared/types';
 import { studioActions, useStudioStore } from '../store/studioStore';
+import {
+  TimelineContextMenu,
+  type TimelineContextMenuState,
+  type TimelineContextTarget,
+} from './TimelineContextMenu';
 
 export const TimelineEditor: React.FC = () => {
   const telemetry = useStudioStore((s) => s.telemetry);
@@ -38,6 +43,18 @@ export const TimelineEditor: React.FC = () => {
   const applyZooms = useStudioStore((s) => s.settings.applyZooms);
 
   const rulerLaneRef = useRef<HTMLDivElement | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [contextMenu, setContextMenu] = useState<TimelineContextMenuState | null>(null);
+
+  const openContextMenu = (e: React.MouseEvent, target: TimelineContextTarget) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({
+      clientX: e.clientX,
+      clientY: e.clientY,
+      target,
+    });
+  };
 
   const totalOutputMs = useMemo(
     () => Math.max(100, getTotalOutputDurationMs(trimClips)),
@@ -70,6 +87,8 @@ export const TimelineEditor: React.FC = () => {
   };
 
   const handleScrubPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    setContextMenu(null);
     studioActions.setIsPlaying(false);
     studioActions.setPlayheadOutputMs(clientXToOutputMs(e.clientX));
 
@@ -91,7 +110,9 @@ export const TimelineEditor: React.FC = () => {
     initialStartSrcMs: number,
     initialEndSrcMs: number
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
+    setContextMenu(null);
     studioActions.selectZoom(zoomId);
     if (!telemetry) return;
 
@@ -151,7 +172,9 @@ export const TimelineEditor: React.FC = () => {
     initialEndMs: number,
     speed: number
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
+    setContextMenu(null);
     studioActions.selectClip(clipId);
     if (!telemetry) return;
 
@@ -194,7 +217,9 @@ export const TimelineEditor: React.FC = () => {
     track: AudioTrackClip,
     mode: 'move' | 'trim-start' | 'trim-end'
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
+    setContextMenu(null);
     studioActions.selectAudioTrack(track.id);
     const el = rulerLaneRef.current;
     if (!el) return;
@@ -244,7 +269,9 @@ export const TimelineEditor: React.FC = () => {
     seg: TextOverlaySegment,
     mode: 'move' | 'trim-start' | 'trim-end'
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
+    setContextMenu(null);
     studioActions.selectTextOverlay(seg.id);
     const el = rulerLaneRef.current;
     if (!el) return;
@@ -505,6 +532,7 @@ export const TimelineEditor: React.FC = () => {
             <MusicNotesPlus size={13} />
             <span>Add Audio</span>
             <input
+              ref={audioFileInputRef}
               type="file"
               accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.webm"
               onChange={handleImportAudioChange}
@@ -574,6 +602,14 @@ export const TimelineEditor: React.FC = () => {
                   <div
                     key={track.id}
                     onClick={() => studioActions.selectAudioTrack(track.id)}
+                    onContextMenu={(e) => {
+                      studioActions.selectAudioTrack(track.id);
+                      openContextMenu(e, {
+                        kind: 'audio',
+                        audioId: track.id,
+                        outputTimeMs: playheadOutputMs,
+                      });
+                    }}
                     className={`h-10 px-2 rounded-lg border flex items-center justify-between gap-1 cursor-pointer ${
                       selected
                         ? 'bg-[#262932] border-[#0A84FF]'
@@ -677,9 +713,19 @@ export const TimelineEditor: React.FC = () => {
                     <div
                       key={clip.id}
                       onPointerDown={(e) => {
+                        if (e.button !== 0) return;
                         e.stopPropagation();
+                        setContextMenu(null);
                         studioActions.selectClip(clip.id);
                         studioActions.setPlayheadOutputMs(clientXToOutputMs(e.clientX));
+                      }}
+                      onContextMenu={(e) => {
+                        studioActions.selectClip(clip.id);
+                        openContextMenu(e, {
+                          kind: 'clip',
+                          clipId: clip.id,
+                          outputTimeMs: clientXToOutputMs(e.clientX),
+                        });
                       }}
                       style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                       className={`absolute top-0 bottom-0 rounded-lg overflow-hidden border cursor-pointer flex items-center justify-between px-3.5 ${
@@ -722,11 +768,18 @@ export const TimelineEditor: React.FC = () => {
                         {formatTimecode(clip.sourceEndMs, false)})
                       </span>
 
-                      {clip.speed !== 1 && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#2E2E36] text-[#F5F5F7] font-mono-code text-[10px] font-medium pointer-events-none">
-                          {clip.speed}×
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1 pointer-events-none shrink-0">
+                        {clip.muted && (
+                          <span className="px-1 py-0.5 rounded bg-[#3A2020] text-[#FCA5A5] flex items-center">
+                            <SpeakerSlash size={10} />
+                          </span>
+                        )}
+                        {clip.speed !== 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#2E2E36] text-[#F5F5F7] font-mono-code text-[10px] font-medium">
+                            {clip.speed}×
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -739,6 +792,12 @@ export const TimelineEditor: React.FC = () => {
                   studioActions.setPlayheadOutputMs(clientXToOutputMs(e.clientX));
                   studioActions.addZoomAtPlayhead();
                 }}
+                onContextMenu={(e) =>
+                  openContextMenu(e, {
+                    kind: 'lane-zoom',
+                    outputTimeMs: clientXToOutputMs(e.clientX),
+                  })
+                }
                 className={`h-9 relative rounded-lg bg-[#1A1A1F] border border-[#27272E] ${
                   !applyZooms ? 'opacity-40' : ''
                 }`}
@@ -746,7 +805,7 @@ export const TimelineEditor: React.FC = () => {
                 {projectedZooms.length === 0 && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <span className="text-[11px] text-[#71717A]">
-                      Double-click or press Add Zoom to insert a camera zoom
+                      Right-click or double-click to insert a camera zoom
                     </span>
                   </div>
                 )}
@@ -756,9 +815,18 @@ export const TimelineEditor: React.FC = () => {
                   return (
                     <div
                       key={zoom.id}
+                      title="Drag to move • Right-click to change zoom scale, mode, or delete"
                       onPointerDown={(e) =>
                         startZoomDrag(e, zoom.id, 'move', zoom.startMs, zoom.endMs)
                       }
+                      onContextMenu={(e) => {
+                        studioActions.selectZoom(zoom.id);
+                        openContextMenu(e, {
+                          kind: 'zoom',
+                          zoomId: zoom.id,
+                          outputTimeMs: clientXToOutputMs(e.clientX),
+                        });
+                      }}
                       style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                       className={`absolute top-0.5 bottom-0.5 rounded-md border flex items-center justify-between px-2.5 cursor-grab active:cursor-grabbing overflow-hidden ${
                         selected
@@ -798,12 +866,18 @@ export const TimelineEditor: React.FC = () => {
                   studioActions.setPlayheadOutputMs(clientXToOutputMs(e.clientX));
                   studioActions.addTextOverlayAtPlayhead();
                 }}
+                onContextMenu={(e) =>
+                  openContextMenu(e, {
+                    kind: 'lane-text',
+                    outputTimeMs: clientXToOutputMs(e.clientX),
+                  })
+                }
                 className="h-9 relative rounded-lg bg-[#1A1A1F] border border-[#27272E]"
               >
                 {textOverlays.length === 0 && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <span className="text-[11px] text-[#71717A]">
-                      Double-click or press Add Text (T) to place on-screen titles or callouts
+                      Right-click or press Add Text (T) to place on-screen titles or callouts
                     </span>
                   </div>
                 )}
@@ -818,12 +892,21 @@ export const TimelineEditor: React.FC = () => {
                   return (
                     <div
                       key={seg.id}
+                      title="Drag to move • Right-click for style, position, or delete"
                       onPointerDown={(e) => {
                         startTextOverlayDrag(e, seg, 'move');
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
                         studioActions.selectTextOverlay(seg.id);
+                      }}
+                      onContextMenu={(e) => {
+                        studioActions.selectTextOverlay(seg.id);
+                        openContextMenu(e, {
+                          kind: 'text',
+                          textId: seg.id,
+                          outputTimeMs: clientXToOutputMs(e.clientX),
+                        });
                       }}
                       style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                       className={`absolute top-0.5 bottom-0.5 rounded-md border flex items-center justify-between px-2.5 cursor-grab active:cursor-grabbing overflow-hidden ${
@@ -886,10 +969,21 @@ export const TimelineEditor: React.FC = () => {
                         return (
                           <div
                             key={`${track.id}-${clip.id}`}
+                            title="Right-click for volume, mute, solo, fades, split, or delete"
                             onPointerDown={(e) => {
+                              if (e.button !== 0) return;
                               e.stopPropagation();
+                              setContextMenu(null);
                               studioActions.selectAudioTrack(track.id);
                               studioActions.setPlayheadOutputMs(clientXToOutputMs(e.clientX));
+                            }}
+                            onContextMenu={(e) => {
+                              studioActions.selectAudioTrack(track.id);
+                              openContextMenu(e, {
+                                kind: 'audio',
+                                audioId: track.id,
+                                outputTimeMs: clientXToOutputMs(e.clientX),
+                              });
                             }}
                             style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                             className={`absolute top-0.5 bottom-0.5 rounded-md border px-2.5 py-1 flex flex-col justify-between overflow-hidden cursor-pointer ${laneBg} ${laneBorder}`}
@@ -943,12 +1037,27 @@ export const TimelineEditor: React.FC = () => {
                 return (
                   <div
                     key={track.id}
+                    onContextMenu={(e) =>
+                      openContextMenu(e, {
+                        kind: 'lane-audio',
+                        outputTimeMs: clientXToOutputMs(e.clientX),
+                      })
+                    }
                     className={`h-10 relative rounded-lg bg-[#1A1A1F] ${
                       effectivelySilenced ? 'opacity-35' : ''
                     }`}
                   >
                     <div
+                      title="Drag to move • Right-click for volume, mute, solo, fades, split, or delete"
                       onPointerDown={(e) => startAudioClipDrag(e, track, 'move')}
+                      onContextMenu={(e) => {
+                        studioActions.selectAudioTrack(track.id);
+                        openContextMenu(e, {
+                          kind: 'audio',
+                          audioId: track.id,
+                          outputTimeMs: clientXToOutputMs(e.clientX),
+                        });
+                      }}
                       style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                       className={`absolute top-0.5 bottom-0.5 rounded-md border px-2.5 py-1 flex flex-col justify-between overflow-hidden cursor-grab active:cursor-grabbing ${laneBg} ${laneBorder}`}
                     >
@@ -992,9 +1101,17 @@ export const TimelineEditor: React.FC = () => {
               })}
 
               {audioTracks.length === 0 && (
-                <div className="h-10 rounded-lg border border-dashed border-[#2E2E34] flex items-center justify-center pointer-events-none">
-                  <span className="text-[11px] text-[#71717A]">
-                    Click Add Audio to place music or voiceover on the timeline
+                <div
+                  onContextMenu={(e) =>
+                    openContextMenu(e, {
+                      kind: 'lane-audio',
+                      outputTimeMs: clientXToOutputMs(e.clientX),
+                    })
+                  }
+                  className="h-10 rounded-lg border border-dashed border-[#2E2E34] flex items-center justify-center"
+                >
+                  <span className="text-[11px] text-[#71717A] pointer-events-none">
+                    Right-click or click Add Audio to place music or voiceover on the timeline
                   </span>
                 </div>
               )}
@@ -1010,6 +1127,13 @@ export const TimelineEditor: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Floating Right-Click Context Menu for Zooms, Clips, Audio, Text & Lanes */}
+      <TimelineContextMenu
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onTriggerImportAudio={() => audioFileInputRef.current?.click()}
+      />
     </section>
   );
 };

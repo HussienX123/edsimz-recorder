@@ -7,7 +7,14 @@ import {
   clampViewportCenter,
   updateDeadzoneCageGoal,
 } from '../src/engine/cameraCage';
-import { computeOutputDimensions } from '../src/engine/compositor';
+import {
+  computeOutputDimensions,
+  getCroppedSourceRect,
+  isVideoCropped,
+  mapCroppedNormToSourceNorm,
+  mapSourceNormToCroppedNorm,
+  sanitizeVideoCrop,
+} from '../src/engine/compositor';
 import { backgroundConfigToCss, CURATED_BACKGROUNDS } from '../src/engine/presets';
 import { computeTimelineTimeMs } from '../src/engine/recorderSession';
 import { buildSmoothedCursorTrack, SecondOrderDamper } from '../src/engine/spring';
@@ -352,5 +359,45 @@ describe('EdSimz Recorder — Physics, Auto-Zoom, Camera Cage & Timeline Engine'
     await studioActions.resetAllShortcuts();
     expect(studioActions.getState().shortcuts.toggleRecording).toBe('F9');
     expect(studioActions.getState().shortcuts.takeScreenshotSnip).toBe('Alt+Shift+C');
+  });
+
+  it('sanitizes video crop insets, computes cropped output rectangles & reversible cursor/zoom coordinates, and supports undo/redo', () => {
+    const clamped = sanitizeVideoCrop({ top: 0.7, bottom: 0.6, left: -0.2, right: 0.95 });
+    expect(clamped.top + clamped.bottom).toBeLessThanOrEqual(0.8501);
+    expect(clamped.left).toBe(0);
+    expect(clamped.right).toBeLessThanOrEqual(0.85);
+    expect(isVideoCropped(clamped)).toBe(true);
+    expect(isVideoCropped({ top: 0, right: 0, bottom: 0, left: 0 })).toBe(false);
+
+    // Cropping off top 10% (toolbar) & bottom 5% (taskbar) on 1920x1080
+    const crop = { top: 0.1, right: 0, bottom: 0.05, left: 0 };
+    const rect = getCroppedSourceRect(1920, 1080, crop);
+    expect(rect.sx).toBeCloseTo(0, 1);
+    expect(rect.sy).toBeCloseTo(108, 1);
+    expect(rect.sw).toBeCloseTo(1920, 1);
+    expect(rect.sh).toBeCloseTo(918, 1);
+
+    // Native output aspect ratio reflects cropped geometry
+    const nativeDims = computeOutputDimensions('native', '1080p', 1920, 1080, crop);
+    expect(nativeDims.width).toBe(1920);
+    expect(nativeDims.height).toBe(918);
+
+    // Cursor & zoom target round-trip cleanly between full source space and cropped video space
+    const croppedPt = mapSourceNormToCroppedNorm(0.5, 0.525, crop);
+    expect(croppedPt.x).toBeCloseTo(0.5, 4);
+    expect(croppedPt.y).toBeCloseTo(0.5, 4);
+    const backToSource = mapCroppedNormToSourceNorm(croppedPt.x, croppedPt.y, crop);
+    expect(backToSource.x).toBeCloseTo(0.5, 4);
+    expect(backToSource.y).toBeCloseTo(0.525, 4);
+
+    // Store crop actions + undo/redo
+    studioActions.updateVideoCrop({ top: 0.065, bottom: 0.045 });
+    expect(studioActions.getState().settings.crop.top).toBeCloseTo(0.065, 4);
+    expect(studioActions.getState().settings.crop.bottom).toBeCloseTo(0.045, 4);
+    studioActions.resetVideoCrop();
+    expect(isVideoCropped(studioActions.getState().settings.crop)).toBe(false);
+    studioActions.undo();
+    expect(studioActions.getState().settings.crop.bottom).toBeCloseTo(0.045, 4);
+    studioActions.resetVideoCrop();
   });
 });
